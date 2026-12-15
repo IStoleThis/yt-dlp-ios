@@ -34,8 +34,13 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP="$RUNNER_TEMP/yt-dlp-ios.xcarchive/Products/Applications/YTDLPIOS.app"
-          test -d "$APP"
+          APP_DIR="$RUNNER_TEMP/yt-dlp-ios.xcarchive/Products/Applications"
+          APP="$(find "$APP_DIR" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
+            echo "No .app bundle found in $APP_DIR"
+            find "$APP_DIR" -maxdepth 2 -print || true
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
           cd "$RUNNER_TEMP/ipa"
