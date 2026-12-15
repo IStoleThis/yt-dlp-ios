@@ -36,7 +36,9 @@
           "sha256": "c3df9e1d916bad62a802ace80349bbfb174832ddc13da6ca43d378f9178b89c6",
           "minOSVersion": "17.0"
         }
-      ]
+      ],
+      "iconURL": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/.github/banner.svg"
     }
-  ]
+  ],
+  "iconURL": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/.github/banner.svg"
 }
