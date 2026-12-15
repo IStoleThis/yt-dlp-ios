@@ -11,7 +11,6 @@ on:
 permissions:
   contents: write
 
-# Keep only the newest build waiting for a runner.
 concurrency:
   group: yt-dlp-ios-build-${{ github.ref }}
   cancel-in-progress: true
@@ -20,6 +19,8 @@ jobs:
   build:
     runs-on: macos-15-intel
     timeout-minutes: 30
+    env:
+      MARKETING_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.2.0' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -32,13 +33,14 @@ jobs:
 
       - name: Build unsigned archive
         run: |
+          APP_VERSION="${MARKETING_VERSION#v}"
           xcodebuild \
             -project YTDLPIOS.xcodeproj \
             -scheme YTDLPIOS \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/yt-dlp-ios.xcarchive" \
-            MARKETING_VERSION=0.2.0 \
+            MARKETING_VERSION="$APP_VERSION" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             CODE_SIGNING_ALLOWED=NO \
             archive
@@ -69,10 +71,8 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           BUILD_VERSION: ${{ github.run_number }}
-          MARKETING_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.2.0' }}
           REPOSITORY: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -82,16 +82,21 @@ jobs:
           SHA256="$(shasum -a 256 "$IPA" | awk '{print $1}')"
           RELEASE_URL="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG/$IPA"
           RELEASE_NOTES="Automated unsigned iOS build $BUILD_VERSION from commit $COMMIT_SHA."
+          APP_VERSION="${MARKETING_VERSION#v}"
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$IPA" --clobber
           else
             gh release create "$RELEASE_TAG" "$IPA" \
-              --title "yt-dlp iOS $MARKETING_VERSION ($BUILD_VERSION)" \
+              --title "yt-dlp iOS $APP_VERSION ($BUILD_VERSION)" \
               --notes "$RELEASE_NOTES"
           fi
 
+          # Always update the stable source on main, including for version-tag builds.
+          git fetch origin main
+          git checkout -B altstore-source-update origin/main
           mkdir -p altstore
+          export RELEASE_URL IPA_SIZE="$SIZE" IPA_SHA256="$SHA256" APP_VERSION
           python3 - <<'PY'
           import datetime, json, os
           from pathlib import Path
@@ -119,7 +124,7 @@ jobs:
 
           app = source["apps"][0]
           version = {
-              "version": os.environ["MARKETING_VERSION"].removeprefix("v"),
+              "version": os.environ["APP_VERSION"],
               "buildVersion": os.environ["BUILD_VERSION"],
               "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
               "localizedDescription": "Automated release build. See the GitHub release notes for details.",
@@ -143,5 +148,5 @@ jobs:
           git add altstore/source.json
           if ! git diff --cached --quiet; then
             git commit -m "Update AltStore source for $RELEASE_TAG"
-            git push origin HEAD:"$GITHUB_REF_NAME"
+            git push origin HEAD:main
           fi
