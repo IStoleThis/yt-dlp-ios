@@ -117,7 +117,7 @@ jobs:
                       "localizedDescription": "A native SwiftUI media downloader. Site extraction and format support are being added incrementally.",
                       "tintColor": "2675D8",
                       "category": "photo-video",
-                      "appPermissions": {"entitlements": [], "privacy": []},
+                      "appPermissions": {"entitlements": [], "privacy": {}},
                       "versions": []
                   }]
               }

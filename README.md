@@ -2,11 +2,11 @@
 
 A native SwiftUI iOS media downloader inspired by the broad site support and format-selection workflow of [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-[![Add to AltStore](https://img.shields.io/badge/Add%20to-AltStore-blue?logo=apple)](altstore://source?url=https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json)
+[![Add to AltStore](https://img.shields.io/badge/Add%20to-AltStore-blue?logo=apple)](altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FIStoleThis%2Fyt-dlp-ios%2Fmain%2Faltstore%2Fsource.json)
 
 **AltStore source:** [altstore/source.json](https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json)
 
-Add the source once in AltStore Classic. New published builds are added to this source automatically, so AltStore can offer updates without you having to add the source again. Releases are published from successful builds on `main` and version tags (`v*)); feature-branch builds remain test artifacts.
+Add the source once in AltStore Classic. New published builds are added to this source automatically, so AltStore can offer updates without you having to add the source again. Releases are published from successful builds on `main` and version tags (`v*`); feature-branch builds remain test artifacts.
 
 > **Status:** Early development. The app now has a native Swift URL-inspection flow and can download direct audio/video media URLs into its app-local Downloads folder. General webpage extraction, per-site extractors, format selection, progress reporting, and media conversion are not implemented yet.
 
