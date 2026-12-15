@@ -3,8 +3,7 @@ import UIKit
 
 struct ContentView: View {
     @State private var urlText = ""
-    @State private var selectedFormat = DownloadFormat.audio
-    @State private var showingInfo = false
+    @StateObject private var mediaManager = NativeMediaManager()
 
     private var isValidURL: Bool {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -22,6 +21,7 @@ struct ContentView: View {
                     header
                     intro
                     urlCard
+                    inspectionCard
                     formatCard
                     engineNotice
                     footer
@@ -30,11 +30,6 @@ struct ContentView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 36)
             }
-        }
-        .alert("Engine integration in progress", isPresented: $showingInfo) {
-            Button("Got it", role: .cancel) { }
-        } message: {
-            Text("The native interface is in place. The next milestone embeds yt-dlp and its iOS-compatible Python runtime; downloading will be enabled after that integration is built and tested.")
         }
     }
 
@@ -49,7 +44,7 @@ struct ContentView: View {
             .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
                 Text("yt-dlp").font(.system(size: 21, weight: .bold, design: .rounded))
-                Text("MEDIA DOWNLOADER").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(2).foregroundStyle(.secondary)
+                Text("NATIVE MEDIA DOWNLOADER").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(2).foregroundStyle(.secondary)
             }
             Spacer()
             Text("iOS")
@@ -66,7 +61,7 @@ struct ContentView: View {
                 .font(.system(size: 36, weight: .bold, design: .rounded))
                 .tracking(-1.2)
                 .foregroundStyle(.white)
-            Text("A clean, native interface powered by the yt-dlp project.")
+            Text("A native iOS downloader, built in Swift.")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.58))
         }
@@ -78,7 +73,7 @@ struct ContentView: View {
             Label("MEDIA URL", systemImage: "link")
                 .font(.caption.weight(.bold)).tracking(1.2)
                 .foregroundStyle(.cyan)
-            TextField("Paste a video or audio link", text: $urlText, axis: .vertical)
+            TextField("Paste a direct media link or webpage", text: $urlText, axis: .vertical)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 .autocorrectionDisabled()
@@ -86,7 +81,7 @@ struct ContentView: View {
                 .padding(14)
                 .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
             HStack {
-                Text(isValidURL ? "URL format looks valid" : "Supports links beginning with https://")
+                Text(isValidURL ? "URL format looks valid" : "Enter a link beginning with https://")
                     .font(.caption)
                     .foregroundStyle(isValidURL ? Color.green : Color.secondary)
                 Spacer()
@@ -98,66 +93,141 @@ struct ContentView: View {
                 }
                 .foregroundStyle(.cyan)
             }
+            Button {
+                Task { await mediaManager.inspect(urlText) }
+            } label: {
+                HStack {
+                    if mediaManager.isInspecting {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    Text(mediaManager.isInspecting ? "Checking link…" : "Inspect URL")
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.black)
+                .padding(15)
+                .background(Color.cyan, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .disabled(!isValidURL || mediaManager.isInspecting || mediaManager.isDownloading)
         }
         .padding(18)
         .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
     }
 
+    @ViewBuilder
+    private var inspectionCard: some View {
+        if let inspection = mediaManager.inspection {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: inspection.kind == .directMedia ? "checkmark.circle.fill" : "globe")
+                        .foregroundStyle(inspection.kind == .directMedia ? .green : .orange)
+                    Text(inspection.kind == .directMedia ? "Direct media detected" : "Webpage detected")
+                        .font(.headline)
+                    Spacer()
+                }
+                Text(inspection.suggestedFilename)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                if let contentType = inspection.contentType {
+                    Text(contentType)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Text(inspection.detail)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if inspection.kind == .directMedia {
+                    Button {
+                        Task { await mediaManager.downloadInspectedMedia() }
+                    } label: {
+                        HStack {
+                            if mediaManager.isDownloading {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "arrow.down.circle.fill")
+                            }
+                            Text(mediaManager.isDownloading ? "Downloading…" : "Download file")
+                            Spacer()
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.black)
+                        .padding(14)
+                        .background(Color.green, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(mediaManager.isDownloading)
+                }
+                if let savedURL = mediaManager.lastSavedURL {
+                    Label("Saved: \(savedURL.lastPathComponent)", systemImage: "checkmark.seal.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(18)
+            .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
+        }
+    }
+
     private var formatCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("DOWNLOAD FORMAT")
+        VStack(alignment: .leading, spacing: 10) {
+            Text("FORMAT SELECTION")
                 .font(.caption.weight(.bold)).tracking(1.2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                ForEach(DownloadFormat.allCases) { format in
-                    Button {
-                        selectedFormat = format
-                    } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: format.symbol).font(.system(size: 20, weight: .semibold))
-                            Text(format.title).font(.caption.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 15)
-                        .foregroundStyle(selectedFormat == format ? .cyan : .white.opacity(0.68))
-                        .background(selectedFormat == format ? Color.cyan.opacity(0.13) : Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(selectedFormat == format ? Color.cyan.opacity(0.55) : .white.opacity(0.06), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
+                formatOption(title: "Audio", symbol: "waveform", detail: "Extraction planned")
+                formatOption(title: "Video", symbol: "play.rectangle", detail: "Quality selection planned")
             }
+            Text("Format and quality choices will appear once native site extractors are implemented. Direct media links currently save in their original format.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.48))
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func formatOption(title: String, symbol: String, detail: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
+            Text(title).font(.caption.weight(.semibold))
+            Text(detail).font(.system(size: 9)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 15)
+        .foregroundStyle(.white.opacity(0.72))
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
     }
 
     private var engineNotice: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "wrench.and.screwdriver.fill").foregroundStyle(.orange)
-                Text("Engine setup").font(.headline)
+                Image(systemName: "swift").foregroundStyle(.orange)
+                Text("Native Swift engine").font(.headline)
                 Spacer()
-                Text("IN PROGRESS")
+                Text("FOUNDATION")
                     .font(.system(size: 9, weight: .bold)).tracking(1)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.green)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(.orange.opacity(0.12), in: Capsule())
+                    .background(.green.opacity(0.12), in: Capsule())
             }
-            Text("The app shell is ready. We're now integrating yt-dlp with an embedded iOS Python runtime, then adding format discovery, downloads, and FFmpeg processing.")
+            Text("Direct media URL inspection and file downloads now use Apple's native URLSession APIs. Site-specific extractors, selectable formats, download progress, and media conversion are the next stages.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.58))
                 .fixedSize(horizontal: false, vertical: true)
-            Button { showingInfo = true } label: {
-                HStack {
-                    Text("Download engine not connected yet")
-                    Spacer()
-                    Image(systemName: "info.circle")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
-                .padding(15)
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+            if let message = mediaManager.statusMessage {
+                Text(message)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(message.hasPrefix("Saved") ? .green : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.plain)
-            .disabled(!isValidURL)
         }
         .padding(18)
         .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
@@ -169,17 +239,10 @@ struct ContentView: View {
             Image(systemName: "lock.shield").foregroundStyle(.green)
             Text("Files stay on your device")
             Spacer()
-            Text("v0.1 • Preview")
+            Text("v0.2 • Preview")
         }
         .font(.caption2)
         .foregroundStyle(.white.opacity(0.38))
         .padding(.top, 2)
     }
-}
-
-private enum DownloadFormat: String, CaseIterable, Identifiable {
-    case audio, video
-    var id: String { rawValue }
-    var title: String { self == .audio ? "Audio" : "Video" }
-    var symbol: String { self == .audio ? "waveform" : "play.rectangle" }
 }
