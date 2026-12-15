@@ -2,7 +2,7 @@ name: Build unsigned iOS IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/native-swift-downloader]
   workflow_dispatch:
 
 permissions:
