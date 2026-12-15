@@ -6,6 +6,8 @@ on:
     tags: ['v*']
     paths-ignore:
       - 'altstore/source.json'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
