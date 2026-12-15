@@ -68,10 +68,29 @@ enum YouTubeExtractor {
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw YouTubeExtractionError.unavailable("YouTube did not return a usable watch page. Check the link and try again.")
         }
-        guard let html = String(data: data, encoding: .utf8),
-              let json = extractPlayerResponse(from: html),
-              let root = try JSONSerialization.jsonObject(with: json) as? [String: Any] else {
-            throw YouTubeExtractionError.unavailable("Could not read YouTube's player metadata. The page may require sign-in or may have changed.")
+        guard let html = String(data: data, encoding: .utf8) else {
+            throw YouTubeExtractionError.unavailable("YouTube returned a page that could not be decoded as UTF-8.")
+        }
+
+        let candidates = extractPlayerResponseCandidates(from: html)
+        var parsedRoot: [String: Any]?
+        var lastJSONError: Error?
+        for candidate in candidates {
+            do {
+                if let object = try JSONSerialization.jsonObject(with: candidate) as? [String: Any] {
+                    parsedRoot = object
+                    break
+                }
+            } catch {
+                lastJSONError = error
+            }
+        }
+        guard let root = parsedRoot else {
+            if candidates.isEmpty {
+                throw YouTubeExtractionError.unavailable("YouTube's watch page did not contain an embedded player response. The page may be a consent, bot-check, or sign-in page.")
+            }
+            let reason = lastJSONError?.localizedDescription ?? "The embedded response was not a JSON object."
+            throw YouTubeExtractionError.unavailable("YouTube's player response could not be parsed: \(reason)")
         }
 
         if let status = (root["playabilityStatus"] as? [String: Any])?["status"] as? String,
@@ -133,11 +152,27 @@ enum YouTubeExtractor {
         return url
     }
 
-    private static func extractPlayerResponse(from html: String) -> Data? {
-        let markers = ["ytInitialPlayerResponse = ", "ytInitialPlayerResponse="]
-        for marker in markers {
-            guard let markerRange = html.range(of: marker),
-                  let start = html[markerRange.upperBound...].firstIndex(of: "{") else { continue }
+    private static func extractPlayerResponseCandidates(from html: String) -> [Data] {
+        let markers = [
+            "ytInitialPlayerResponse =",
+            "ytInitialPlayerResponse:",
+            "\"ytInitialPlayerResponse\":"
+        ]
+        var candidates: [Data] = []
+        var searchStart = html.startIndex
+
+        while searchStart < html.endIndex {
+            var nextRange: Range<String.Index>?
+            for marker in markers {
+                if let range = html.range(of: marker, range: searchStart..<html.endIndex),
+                   nextRange == nil || range.lowerBound < nextRange!.lowerBound {
+                    nextRange = range
+                }
+            }
+            guard let markerRange = nextRange else { break }
+            searchStart = markerRange.upperBound
+            guard let start = html[markerRange.upperBound...].firstIndex(of: "{") else { continue }
+
             var depth = 0
             var inString = false
             var escaped = false
@@ -154,14 +189,17 @@ enum YouTubeExtractor {
                     else if character == "}" {
                         depth -= 1
                         if depth == 0 {
-                            return String(html[start...index]).data(using: .utf8)
+                            if let data = String(html[start...index]).data(using: .utf8) {
+                                candidates.append(data)
+                            }
+                            break
                         }
                     }
                 }
                 html.formIndex(after: &index)
             }
         }
-        return nil
+        return candidates
     }
 
     private static func formatDuration(_ seconds: Int) -> String {
