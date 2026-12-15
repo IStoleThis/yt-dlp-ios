@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 struct MediaInspection: Equatable {
     enum Kind: Equatable {
