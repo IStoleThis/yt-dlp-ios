@@ -3,10 +3,13 @@ name: Build unsigned iOS IPA
 on:
   push:
     branches: [main, feature/native-swift-downloader]
+    tags: ['v*']
+    paths-ignore:
+      - 'altstore/source.json'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 # Keep only the newest build waiting for a runner.
 concurrency:
@@ -35,6 +38,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/yt-dlp-ios.xcarchive" \
+            MARKETING_VERSION=0.2.0 \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             CODE_SIGNING_ALLOWED=NO \
             archive
 
@@ -59,3 +64,84 @@ jobs:
           path: yt-dlp-ios-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release and refresh AltStore source
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          BUILD_VERSION: ${{ github.run_number }}
+          MARKETING_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.2.0' }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IPA="yt-dlp-ios-unsigned.ipa"
+          SIZE="$(stat -f%z "$IPA")"
+          SHA256="$(shasum -a 256 "$IPA" | awk '{print $1}')"
+          RELEASE_URL="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG/$IPA"
+          RELEASE_NOTES="Automated unsigned iOS build $BUILD_VERSION from commit $COMMIT_SHA."
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$IPA" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$IPA" \
+              --title "yt-dlp iOS $MARKETING_VERSION ($BUILD_VERSION)" \
+              --notes "$RELEASE_NOTES"
+          fi
+
+          mkdir -p altstore
+          python3 - <<'PY'
+          import datetime, json, os
+          from pathlib import Path
+
+          path = Path("altstore/source.json")
+          if path.exists():
+              source = json.loads(path.read_text())
+          else:
+              source = {
+                  "name": "yt-dlp iOS",
+                  "subtitle": "Native iOS media downloader",
+                  "description": "Unsigned iOS builds of yt-dlp iOS. Add once in AltStore to receive release updates.",
+                  "apps": [{
+                      "name": "yt-dlp",
+                      "bundleIdentifier": "com.istolethis.ytdlpios",
+                      "developerName": "IStoleThis",
+                      "subtitle": "Native iOS media downloader",
+                      "localizedDescription": "A native SwiftUI media downloader. Site extraction and format support are being added incrementally.",
+                      "tintColor": "2675D8",
+                      "category": "photo-video",
+                      "appPermissions": {"entitlements": [], "privacy": []},
+                      "versions": []
+                  }]
+              }
+
+          app = source["apps"][0]
+          version = {
+              "version": os.environ["MARKETING_VERSION"].removeprefix("v"),
+              "buildVersion": os.environ["BUILD_VERSION"],
+              "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+              "localizedDescription": "Automated release build. See the GitHub release notes for details.",
+              "downloadURL": os.environ["RELEASE_URL"],
+              "size": int(os.environ["IPA_SIZE"]),
+              "sha256": os.environ["IPA_SHA256"],
+              "minOSVersion": "17.0"
+          }
+          versions = app.setdefault("versions", [])
+          versions = [v for v in versions if not (
+              v.get("version") == version["version"] and
+              v.get("buildVersion") == version["buildVersion"]
+          )]
+          app["versions"] = [version] + versions[:19]
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps(source, indent=2) + "\n")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore/source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update AltStore source for $RELEASE_TAG"
+            git push origin HEAD:"$GITHUB_REF_NAME"
+          fi
