@@ -1,14 +1,34 @@
+<p align="center">
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json"><img alt="Add to AltStore" src="https://img.shields.io/badge/Add%20to-AltStore-2678D8?style=for-the-badge&logo=apple&logoColor=white"></a>
+  &nbsp;
+  <a href="https://github.com/IStoleThis/yt-dlp-ios/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/IStoleThis/yt-dlp-ios?style=for-the-badge&label=Latest&color=FF7845"></a>
+</p>
+
 # yt-dlp iOS
 
 A native SwiftUI iOS media downloader inspired by the broad site support and format-selection workflow of [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-[![Add to AltStore](https://img.shields.io/badge/Add%20to-AltStore-blue?logo=apple)](altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FIStoleThis%2Fyt-dlp-ios%2Fmain%2Faltstore%2Fsource.json)
+## Install
 
-**AltStore source:** [altstore/source.json](https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json)
+1. On your iPhone, open this page in **Safari** and tap **Add to AltStore** above. The redirect link opens AltStore and adds the yt-dlp iOS source.
+2. In AltStore, open **Browse → yt-dlp** and tap **Free** to install the app.
 
-Add the source once in AltStore Classic. New published builds are added to this source automatically, so AltStore can offer updates without you having to add the source again. Releases are published from successful builds on `main` and version tags (`v*`); feature-branch builds remain test artifacts.
+The source is stable. New published builds are added automatically, so AltStore can offer updates from the same listing.
 
-> **Status:** Early development. The app now has a native Swift URL-inspection flow and can download direct audio/video media URLs into its app-local Downloads folder. General webpage extraction, per-site extractors, format selection, progress reporting, and media conversion are not implemented yet.
+> [!IMPORTANT]
+> For update notifications, install the app from **Browse → yt-dlp** in AltStore. Installing an IPA directly may not associate the app with the source listing.
+
+<details>
+<summary>The button didn't open AltStore?</summary>
+
+- Make sure you opened this page in Safari. Some in-app browsers, including the GitHub app's, block links that open other apps.
+- Or add the source manually: in AltStore go to **Sources → +** and paste:
+  `https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json`
+- You can also download the latest unsigned IPA from the [latest release](https://github.com/IStoleThis/yt-dlp-ios/releases/latest). Open it in your supported sideloading workflow.
+
+</details>
+
+> **Status:** Early development. The app currently has a native Swift URL-inspection flow and can download direct audio/video media URLs into its app-local Downloads folder. General webpage extraction, per-site extractors, format selection, progress reporting, and media conversion are not implemented yet.
 
 ## Planned capabilities
 - Paste a supported media URL and inspect available formats.
@@ -19,13 +39,11 @@ Add the source once in AltStore Classic. New published builds are added to this 
 - Build an unsigned IPA with GitHub Actions for sideloading and AltStore distribution.
 
 ## AltStore updates
-The source JSON is hosted at a stable raw GitHub URL. When a release build succeeds, GitHub Actions attaches the unsigned IPA to a GitHub Release and prepends its version, build number, download URL, and file size to `altstore/source.json`. Previous versions are retained in the source for compatibility and rollback.
+The source JSON is hosted at a stable raw GitHub URL:
 
-To add the source manually, copy this URL into AltStore:
+`https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json`
 
-```
-https://raw.githubusercontent.com/IStoleThis/yt-dlp-ios/main/altstore/source.json
-```
+When a release build succeeds, GitHub Actions attaches the unsigned IPA to a GitHub Release and prepends its version, build number, download URL, and file size to `altstore/source.json`. Previous versions are retained in the source for compatibility and rollback.
 
 ## Architecture
 - UI: SwiftUI
