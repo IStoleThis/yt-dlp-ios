@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @State private var urlText = ""
@@ -87,7 +88,7 @@ struct ContentView: View {
             HStack {
                 Text(isValidURL ? "URL format looks valid" : "Supports links beginning with https://")
                     .font(.caption)
-                    .foregroundStyle(isValidURL ? .green : .secondary)
+                    .foregroundStyle(isValidURL ? Color.green : Color.secondary)
                 Spacer()
                 Button {
                     if let clip = UIPasteboard.general.string { urlText = clip }
