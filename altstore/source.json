@@ -1,0 +1,21 @@
+{
+  "name": "yt-dlp iOS",
+  "subtitle": "Native iOS media downloader",
+  "description": "Unsigned iOS builds of yt-dlp iOS. Add this source once in AltStore to receive future release updates.",
+  "apps": [
+    {
+      "name": "yt-dlp",
+      "bundleIdentifier": "com.istolethis.ytdlpios",
+      "developerName": "IStoleThis",
+      "subtitle": "Native iOS media downloader",
+      "localizedDescription": "A native SwiftUI media downloader. Site extraction and format support are being added incrementally.",
+      "tintColor": "2675D8",
+      "category": "photo-video",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": []
+      },
+      "versions": []
+    }
+  ]
+}
