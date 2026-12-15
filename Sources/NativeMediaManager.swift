@@ -21,6 +21,13 @@ final class NativeMediaManager: ObservableObject {
     @Published private(set) var isDownloading = false
     @Published private(set) var statusMessage: String?
     @Published private(set) var lastSavedURL: URL?
+    @Published private(set) var videoInfo: YouTubeVideoInfo?
+    @Published private(set) var availableFormats: [YouTubeMediaFormat] = []
+    @Published var selectedFormatID: String?
+
+    var selectedFormat: YouTubeMediaFormat? {
+        availableFormats.first { $0.id == selectedFormatID }
+    }
 
     private let mediaExtensions: Set<String> = [
         "mp4", "m4v", "mov", "webm", "mkv", "mp3", "m4a",
@@ -40,7 +47,38 @@ final class NativeMediaManager: ObservableObject {
 
         isInspecting = true
         statusMessage = nil
+        inspection = nil
+        videoInfo = nil
+        availableFormats = []
+        selectedFormatID = nil
+        lastSavedURL = nil
         defer { isInspecting = false }
+
+        if YouTubeExtractor.supports(url) {
+            do {
+                let (info, formats) = try await YouTubeExtractor.extract(from: url)
+                videoInfo = info
+                availableFormats = formats
+                selectedFormatID = formats.first?.id
+                inspection = MediaInspection(
+                    url: url,
+                    kind: .webpage,
+                    contentType: "YouTube video",
+                    suggestedFilename: info.title,
+                    detail: "Found \(formats.count) directly accessible format(s). Encrypted or signature-cipher formats are not included in this initial version."
+                )
+            } catch {
+                inspection = MediaInspection(
+                    url: url,
+                    kind: .webpage,
+                    contentType: "YouTube",
+                    suggestedFilename: url.lastPathComponent.isEmpty ? "YouTube video" : url.lastPathComponent,
+                    detail: error.localizedDescription
+                )
+                statusMessage = "YouTube inspection was unsuccessful."
+            }
+            return
+        }
 
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
@@ -73,8 +111,6 @@ final class NativeMediaManager: ObservableObject {
                     : "This is a webpage, not a direct media file. A site-specific extractor is needed before its available formats can be listed."
             )
         } catch {
-            // Some hosts reject HEAD requests. Keep the URL visible, but do not
-            // claim that a downloadable media resource has been verified.
             inspection = MediaInspection(
                 url: url,
                 kind: mediaExtensions.contains(url.pathExtension.lowercased()) ? .directMedia : .webpage,
@@ -86,15 +122,25 @@ final class NativeMediaManager: ObservableObject {
         }
     }
 
+    func downloadSelectedFormat() async {
+        guard let format = selectedFormat else { return }
+        let title = videoInfo?.title ?? "youtube-video"
+        await download(from: format.url, filename: "\(Self.safeFilename(title)).\(format.fileExtension)")
+    }
+
     func downloadInspectedMedia() async {
         guard let inspection, inspection.kind == .directMedia else { return }
+        await download(from: inspection.url, filename: inspection.suggestedFilename)
+    }
+
+    private func download(from url: URL, filename: String) async {
         isDownloading = true
         statusMessage = "Downloading…"
         lastSavedURL = nil
         defer { isDownloading = false }
 
         do {
-            let (temporaryURL, response) = try await URLSession.shared.download(from: inspection.url)
+            let (temporaryURL, response) = try await URLSession.shared.download(from: url)
             if let http = response as? HTTPURLResponse,
                !(200...299).contains(http.statusCode) {
                 throw InspectionError.invalidResponse
@@ -109,10 +155,9 @@ final class NativeMediaManager: ObservableObject {
                 withIntermediateDirectories: true
             )
 
-            let safeName = Self.safeFilename(inspection.suggestedFilename)
             let destination = Self.uniqueDestination(
                 in: downloadsDirectory,
-                filename: safeName
+                filename: Self.safeFilename(filename)
             )
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
             lastSavedURL = destination
@@ -126,6 +171,7 @@ final class NativeMediaManager: ObservableObject {
         let cleaned = filename
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
         return cleaned.isEmpty ? "download" : cleaned
     }
 

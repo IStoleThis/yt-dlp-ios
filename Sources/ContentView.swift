@@ -143,6 +143,72 @@ struct ContentView: View {
                     .foregroundStyle(.white.opacity(0.62))
                     .fixedSize(horizontal: false, vertical: true)
 
+                if let info = mediaManager.videoInfo {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(info.title).font(.subheadline.weight(.semibold))
+                        Text("\(info.author) • \(info.duration)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 4)
+                }
+
+                if !mediaManager.availableFormats.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("AVAILABLE FORMATS")
+                            .font(.caption.weight(.bold))
+                            .tracking(1)
+                            .foregroundStyle(.cyan)
+                        ForEach(mediaManager.availableFormats) { format in
+                            Button {
+                                mediaManager.selectedFormatID = format.id
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: format.hasVideo ? "play.rectangle" : "waveform")
+                                        .foregroundStyle(.cyan)
+                                    Text(format.displayName)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    if mediaManager.selectedFormatID == format.id {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                    }
+                                }
+                                .padding(11)
+                                .background(
+                                    mediaManager.selectedFormatID == format.id
+                                        ? Color.cyan.opacity(0.13)
+                                        : Color.white.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 6)
+
+                    Button {
+                        Task { await mediaManager.downloadSelectedFormat() }
+                    } label: {
+                        HStack {
+                            if mediaManager.isDownloading {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "arrow.down.circle.fill")
+                            }
+                            Text(mediaManager.isDownloading ? "Downloading…" : "Download selected format")
+                            Spacer()
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.black)
+                        .padding(14)
+                        .background(Color.green, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(mediaManager.isDownloading || mediaManager.selectedFormat == nil)
+                }
+
                 if inspection.kind == .directMedia {
                     Button {
                         Task { await mediaManager.downloadInspectedMedia() }
@@ -183,10 +249,10 @@ struct ContentView: View {
                 .font(.caption.weight(.bold)).tracking(1.2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                formatOption(title: "Audio", symbol: "waveform", detail: "Extraction planned")
-                formatOption(title: "Video", symbol: "play.rectangle", detail: "Quality selection planned")
+                formatOption(title: "Audio", symbol: "waveform", detail: "YouTube formats")
+                formatOption(title: "Video", symbol: "play.rectangle", detail: "YouTube formats")
             }
-            Text("Format and quality choices will appear once native site extractors are implemented. Direct media links currently save in their original format.")
+            Text("YouTube inspection now lists directly accessible audio and video formats. Direct media links continue to save in their original format.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.48))
                 .fixedSize(horizontal: false, vertical: true)
@@ -218,7 +284,7 @@ struct ContentView: View {
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(.green.opacity(0.12), in: Capsule())
             }
-            Text("Direct media URL inspection and file downloads now use Apple's native URLSession APIs. Site-specific extractors, selectable formats, download progress, and media conversion are the next stages.")
+            Text("Direct media downloads and the first YouTube format extractor use native Swift and URLSession. Additional site extractors, broader format coverage, download progress, and media conversion are planned.")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.58))
                 .fixedSize(horizontal: false, vertical: true)
