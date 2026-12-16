@@ -51,6 +51,7 @@ enum YouTubeExtractionError: LocalizedError {
     }
 }
 
+@MainActor
 enum YouTubeExtractor {
     static func supports(_ url: URL) -> Bool {
         let host = (url.host ?? "").lowercased()
@@ -109,14 +110,55 @@ enum YouTubeExtractor {
         let rawFormats = (streaming["formats"] as? [[String: Any]] ?? []) +
             (streaming["adaptiveFormats"] as? [[String: Any]] ?? [])
 
+        var solvedN: [String: String] = [:]
+        var solvedSignatures: [String: String] = [:]
+        let nChallenges = rawFormats.compactMap { item -> String? in
+            guard let raw = item["url"] as? String,
+                  let components = URLComponents(string: raw) else { return nil }
+            return components.queryItems?.first(where: { $0.name == "n" })?.value
+        }
+        let signatureChallenges = rawFormats.compactMap { item -> String? in
+            guard let cipher = item["signatureCipher"] as? String,
+                  let components = URLComponents(string: "https://placeholder.invalid/?\(cipher)") else { return nil }
+            return components.queryItems?.first(where: { $0.name == "s" })?.value
+        }
+
+        if !nChallenges.isEmpty || !signatureChallenges.isEmpty {
+            guard let playerURL = extractPlayerURL(from: html) else {
+                throw YouTubeExtractionError.unavailable("YouTube supplied encrypted streaming formats, but its player JavaScript URL could not be found.")
+            }
+            let result = try await YouTubeEJSChallengeSolver().solve(
+                playerURL: playerURL,
+                nChallenges: Array(Set(nChallenges)),
+                signatureChallenges: Array(Set(signatureChallenges))
+            )
+            for response in result.responses ?? [] {
+                guard let data = response.data else { continue }
+                if response.type == "n" { solvedN.merge(data) { _, new in new } }
+                if response.type == "sig" { solvedSignatures.merge(data) { _, new in new } }
+            }
+        }
+
         var formats: [YouTubeMediaFormat] = []
         var seen = Set<String>()
         for item in rawFormats {
-            // Ciphered entries are intentionally excluded in this initial native implementation.
-            guard let rawURL = item["url"] as? String,
-                  let mediaURL = URL(string: rawURL),
-                  let mime = item["mimeType"] as? String else { continue }
+            guard let mime = item["mimeType"] as? String else { continue }
             let itag = String(describing: item["itag"] ?? formats.count)
+            let mediaURL: URL
+            if let rawURL = item["url"] as? String, let directURL = URL(string: rawURL) {
+                mediaURL = applyingNChallenge(to: directURL, solved: solvedN) ?? directURL
+            } else if let cipher = item["signatureCipher"] as? String,
+                      let cipherComponents = URLComponents(string: "https://placeholder.invalid/?\(cipher)"),
+                      let rawBaseURL = cipherComponents.queryItems?.first(where: { $0.name == "url" })?.value,
+                      let baseURL = URL(string: rawBaseURL),
+                      let challenge = cipherComponents.queryItems?.first(where: { $0.name == "s" })?.value,
+                      let signature = solvedSignatures[challenge] {
+                let parameter = cipherComponents.queryItems?.first(where: { $0.name == "sp" })?.value ?? "signature"
+                guard let signedURL = applyingSignature(signature, parameter: parameter, to: baseURL) else { continue }
+                mediaURL = applyingNChallenge(to: signedURL, solved: solvedN) ?? signedURL
+            } else {
+                continue
+            }
             guard seen.insert(itag).inserted else { continue }
             let hasVideo = mime.lowercased().hasPrefix("video/")
             let hasAudio = mime.lowercased().hasPrefix("audio/") ||
@@ -139,6 +181,44 @@ enum YouTubeExtractor {
             return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
         }
         return (info, formats)
+    }
+
+    private static func extractPlayerURL(from html: String) -> URL? {
+        let patterns = [
+            #""jsUrl"\\s*:\\s*"([^"]+)""#,
+            #""PLAYER_JS_URL"\\s*:\\s*"([^"]+)""#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+                  let range = Range(match.range(at: 1), in: html) else { continue }
+            let raw = String(html[range])
+                .replacingOccurrences(of: #"\\/"#, with: "/")
+                .replacingOccurrences(of: #"\\u0026"#, with: "&")
+            let absolute = raw.hasPrefix("//") ? "https:\(raw)" :
+                (raw.hasPrefix("/") ? "https://www.youtube.com\(raw)" : raw)
+            if let url = URL(string: absolute), url.scheme == "https" { return url }
+        }
+        return nil
+    }
+
+    private static func applyingNChallenge(to url: URL, solved: [String: String]) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let items = components.queryItems else { return nil }
+        components.queryItems = items.map { item in
+            guard item.name == "n", let value = item.value, let replacement = solved[value] else { return item }
+            return URLQueryItem(name: item.name, value: replacement)
+        }
+        return components.url
+    }
+
+    private static func applyingSignature(_ signature: String, parameter: String, to url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        var items = components.queryItems ?? []
+        items.removeAll { $0.name == parameter }
+        items.append(URLQueryItem(name: parameter, value: signature))
+        components.queryItems = items
+        return components.url
     }
 
     private static func normalizedWatchURL(_ url: URL) -> URL {
