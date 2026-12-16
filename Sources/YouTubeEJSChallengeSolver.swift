@@ -23,6 +23,12 @@ final class YouTubeEJSChallengeSolver {
         let error: String?
     }
 
+    /// Solved values, keyed by the challenge they answer.
+    struct Solutions {
+        var n: [String: String] = [:]
+        var signatures: [String: String] = [:]
+    }
+
     private let runtime: YouTubeJavaScriptRuntime
 
     init(runtime: YouTubeJavaScriptRuntime? = nil) {
@@ -35,9 +41,9 @@ final class YouTubeEJSChallengeSolver {
         playerURL: URL,
         nChallenges: [String],
         signatureChallenges: [String]
-    ) async throws -> Output {
+    ) async throws -> Solutions {
         guard !nChallenges.isEmpty || !signatureChallenges.isEmpty else {
-            return Output(type: "result", responses: [], error: nil)
+            return Solutions()
         }
 
         async let playerTask = fetchText(playerURL)
@@ -86,10 +92,24 @@ final class YouTubeEJSChallengeSolver {
         guard output.type == "result" else {
             throw SolverError.challengeFailed(output.error ?? "EJS returned an unknown error.")
         }
-        if let failed = output.responses?.first(where: { $0.type == "error" }) {
-            throw SolverError.challengeFailed(failed.error ?? "The EJS challenge could not be solved.")
+        guard let responses = output.responses, responses.count == requests.count else {
+            throw SolverError.invalidResponse
         }
-        return output
+
+        // EJS answers in request order and labels every success "result", so only
+        // the request says whether an answer is for `n` or for a signature.
+        var solutions = Solutions()
+        for (request, response) in zip(requests, responses) {
+            guard let data = response.data else {
+                throw SolverError.challengeFailed(response.error ?? "The EJS challenge could not be solved.")
+            }
+            if request.type == "n" {
+                solutions.n = data
+            } else {
+                solutions.signatures = data
+            }
+        }
+        return solutions
     }
 
     private func scriptURL(_ filename: String) -> URL {

@@ -65,7 +65,7 @@ final class NativeMediaManager: ObservableObject {
                     kind: .webpage,
                     contentType: "YouTube video",
                     suggestedFilename: info.title,
-                    detail: "Found \(formats.count) directly accessible format(s). Encrypted or signature-cipher formats are not included in this initial version."
+                    detail: "Found \(formats.count) format(s). Video-only files have no sound."
                 )
             } catch {
                 inspection = MediaInspection(

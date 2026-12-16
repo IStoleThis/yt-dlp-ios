@@ -15,7 +15,7 @@ struct YouTubeMediaFormat: Identifiable, Equatable {
         switch subtype {
         case "x-m4a": return "m4a"
         case "webm": return "webm"
-        case "mp4": return "mp4"
+        case "mp4": return hasVideo ? "mp4" : "m4a"
         default: return subtype
         }
     }
@@ -46,7 +46,7 @@ enum YouTubeExtractionError: LocalizedError {
         switch self {
         case .unavailable(let reason): return reason
         case .noDirectFormats:
-            return "YouTube returned no formats with direct media URLs. Some formats require additional signature handling and are not supported in this first version."
+            return "YouTube did not return a download link for any format of this video. Live streams are not supported yet."
         }
     }
 }
@@ -94,11 +94,7 @@ enum YouTubeExtractor {
             throw YouTubeExtractionError.unavailable("YouTube's player response could not be parsed: \(reason)")
         }
 
-        if let status = (root["playabilityStatus"] as? [String: Any])?["status"] as? String,
-           status != "OK" {
-            let reason = (root["playabilityStatus"] as? [String: Any])?["reason"] as? String
-            throw YouTubeExtractionError.unavailable(reason ?? "This video is not currently available to the extractor.")
-        }
+        try checkPlayable(root)
 
         let details = root["videoDetails"] as? [String: Any] ?? [:]
         let title = details["title"] as? String ?? "YouTube video"
@@ -106,75 +102,29 @@ enum YouTubeExtractor {
         let seconds = Int(details["lengthSeconds"] as? String ?? "") ?? 0
         let info = YouTubeVideoInfo(title: title, author: author, duration: formatDuration(seconds))
 
-        let streaming = root["streamingData"] as? [String: Any] ?? [:]
-        let rawFormats = (streaming["formats"] as? [[String: Any]] ?? []) +
-            (streaming["adaptiveFormats"] as? [[String: Any]] ?? [])
-
-        var solvedN: [String: String] = [:]
-        var solvedSignatures: [String: String] = [:]
-        let nChallenges = rawFormats.compactMap { item -> String? in
-            guard let raw = item["url"] as? String,
-                  let components = URLComponents(string: raw) else { return nil }
-            return components.queryItems?.first(where: { $0.name == "n" })?.value
-        }
-        let signatureChallenges = rawFormats.compactMap { item -> String? in
-            guard let cipher = item["signatureCipher"] as? String,
-                  let components = URLComponents(string: "https://placeholder.invalid/?\(cipher)") else { return nil }
-            return components.queryItems?.first(where: { $0.name == "s" })?.value
-        }
-
-        if !nChallenges.isEmpty || !signatureChallenges.isEmpty {
-            guard let playerURL = extractPlayerURL(from: html) else {
-                throw YouTubeExtractionError.unavailable("YouTube supplied encrypted streaming formats, but its player JavaScript URL could not be found.")
-            }
-            let result = try await YouTubeEJSChallengeSolver().solve(
-                playerURL: playerURL,
-                nChallenges: Array(Set(nChallenges)),
-                signatureChallenges: Array(Set(signatureChallenges))
-            )
-            for response in result.responses ?? [] {
-                guard let data = response.data else { continue }
-                if response.type == "n" { solvedN.merge(data) { _, new in new } }
-                if response.type == "sig" { solvedSignatures.merge(data) { _, new in new } }
-            }
-        }
-
+        // The watch page alone is not enough: its formats either come without a link or
+        // need a proof-of-origin token to download, except the 360p file that has both
+        // video and audio. The other qualities come from YouTube's visionOS client.
+        // Either source is useful on its own, so fail only if both do.
         var formats: [YouTubeMediaFormat] = []
-        var seen = Set<String>()
-        for item in rawFormats {
-            guard let mime = item["mimeType"] as? String else { continue }
-            let itag = String(describing: item["itag"] ?? formats.count)
-            let mediaURL: URL
-            if let rawURL = item["url"] as? String, let directURL = URL(string: rawURL) {
-                mediaURL = applyingNChallenge(to: directURL, solved: solvedN) ?? directURL
-            } else if let cipher = item["signatureCipher"] as? String,
-                      let cipherComponents = URLComponents(string: "https://placeholder.invalid/?\(cipher)"),
-                      let rawBaseURL = cipherComponents.queryItems?.first(where: { $0.name == "url" })?.value,
-                      let baseURL = URL(string: rawBaseURL),
-                      let challenge = cipherComponents.queryItems?.first(where: { $0.name == "s" })?.value,
-                      let signature = solvedSignatures[challenge] {
-                let parameter = cipherComponents.queryItems?.first(where: { $0.name == "sp" })?.value ?? "signature"
-                guard let signedURL = applyingSignature(signature, parameter: parameter, to: baseURL) else { continue }
-                mediaURL = applyingNChallenge(to: signedURL, solved: solvedN) ?? signedURL
-            } else {
-                continue
+        var failure: Error?
+        do {
+            if let combined = try await combinedFormat(from: root, html: html) {
+                formats.append(combined)
             }
-            guard seen.insert(itag).inserted else { continue }
-            let hasVideo = mime.lowercased().hasPrefix("video/")
-            let hasAudio = mime.lowercased().hasPrefix("audio/") ||
-                ((item["audioQuality"] as? String) != nil)
-            let quality = (item["qualityLabel"] as? String) ??
-                (item["audioQuality"] as? String)?.replacingOccurrences(of: "AUDIO_QUALITY_", with: "").capitalized ??
-                (item["quality"] as? String)?.replacingOccurrences(of: "_", with: " ").capitalized ??
-                "Standard"
-            let bitrate = item["bitrate"] as? Int
-            formats.append(YouTubeMediaFormat(
-                id: itag, url: mediaURL, mimeType: mime, quality: quality,
-                hasVideo: hasVideo, hasAudio: hasAudio, bitrate: bitrate
-            ))
+        } catch {
+            failure = error
+        }
+        do {
+            formats += try await separateFormats(
+                videoID: details["videoId"] as? String ?? "",
+                visitorData: firstJSONString(matching: #""(?:VISITOR_DATA|visitorData)"\s*:\s*"([^"]+)""#, in: html)
+            )
+        } catch {
+            failure = error
         }
 
-        guard !formats.isEmpty else { throw YouTubeExtractionError.noDirectFormats }
+        guard !formats.isEmpty else { throw failure ?? YouTubeExtractionError.noDirectFormats }
         formats.sort {
             if $0.hasVideo != $1.hasVideo { return $0.hasVideo }
             if $0.hasAudio != $1.hasAudio { return $0.hasAudio }
@@ -183,24 +133,168 @@ enum YouTubeExtractor {
         return (info, formats)
     }
 
+    private static func checkPlayable(_ playerResponse: [String: Any]) throws {
+        let playability = playerResponse["playabilityStatus"] as? [String: Any]
+        if let status = playability?["status"] as? String, status != "OK" {
+            let reason = playability?["reason"] as? String
+            throw YouTubeExtractionError.unavailable(reason ?? "This video is not currently available to the extractor.")
+        }
+    }
+
+    /// The 360p file with both video and audio (itag 18) from the watch page.
+    private static func combinedFormat(
+        from playerResponse: [String: Any],
+        html: String
+    ) async throws -> YouTubeMediaFormat? {
+        let streaming = playerResponse["streamingData"] as? [String: Any]
+        let candidates = streaming?["formats"] as? [[String: Any]] ?? []
+        guard let item = candidates.first(where: { $0["itag"] as? Int == 18 }) else { return nil }
+
+        // The link is either ready to use or sits beside a scrambled signature.
+        let cipher = (item["signatureCipher"] as? String).flatMap {
+            URLComponents(string: "https://placeholder.invalid/?\($0)")
+        }
+        guard let link = item["url"] as? String ?? queryValue("url", in: cipher),
+              var mediaURL = URL(string: link) else { return nil }
+
+        let signatureChallenge = queryValue("s", in: cipher)
+        let nChallenge = queryValue("n", in: URLComponents(string: link))
+        if signatureChallenge != nil || nChallenge != nil {
+            guard let playerURL = extractPlayerURL(from: html) else {
+                throw YouTubeExtractionError.unavailable("YouTube supplied encrypted streaming formats, but its player JavaScript URL could not be found.")
+            }
+            let solved = try await YouTubeEJSChallengeSolver().solve(
+                playerURL: playerURL,
+                nChallenges: [nChallenge].compactMap { $0 },
+                signatureChallenges: [signatureChallenge].compactMap { $0 }
+            )
+            if let signatureChallenge {
+                guard let signature = solved.signatures[signatureChallenge],
+                      let signedURL = applyingSignature(
+                        signature,
+                        parameter: queryValue("sp", in: cipher) ?? "signature",
+                        to: mediaURL
+                      ) else { return nil }
+                mediaURL = signedURL
+            }
+            mediaURL = applyingNChallenge(to: mediaURL, solved: solved.n) ?? mediaURL
+        }
+        return makeFormat(from: item, url: mediaURL)
+    }
+
+    /// Every separate video and audio quality, from YouTube's visionOS client. It gets
+    /// plain links that need neither the solver nor a token, so yt-dlp uses it by default.
+    /// These values are yt-dlp's `visionos` client (yt_dlp/extractor/youtube/_base.py).
+    /// If YouTube stops accepting them, look there for the current ones.
+    private static func separateFormats(
+        videoID: String,
+        visitorData: String?
+    ) async throws -> [YouTubeMediaFormat] {
+        let clientVersion = "1.02"
+        let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        let client: [String: Any] = [
+            "clientName": "VISIONOS",
+            "clientVersion": clientVersion,
+            "deviceMake": "Apple",
+            "deviceModel": "RealityDevice17,1",
+            "osName": "visionOS",
+            "osVersion": "26.5.23O471",
+            "userAgent": userAgent,
+            "hl": "en",
+            "timeZone": "UTC",
+            "utcOffsetMinutes": 0
+        ]
+        let body: [String: Any] = [
+            "context": ["client": client],
+            "videoId": videoID,
+            "playbackContext": ["contentPlaybackContext": ["html5Preference": "HTML5_PREF_WANTS"]],
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        ]
+
+        var request = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("101", forHTTPHeaderField: "X-YouTube-Client-Name")
+        request.setValue(clientVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
+        request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
+        request.timeoutInterval = 25
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw YouTubeExtractionError.unavailable("YouTube did not return a usable format list. Try again in a moment.")
+        }
+        try checkPlayable(root)
+        // YouTube can answer with a different video when it does not trust the connection.
+        guard (root["videoDetails"] as? [String: Any])?["videoId"] as? String == videoID else {
+            throw YouTubeExtractionError.unavailable("YouTube returned formats for a different video. It may be limiting this connection; try again later.")
+        }
+
+        let streaming = root["streamingData"] as? [String: Any]
+        let items = streaming?["adaptiveFormats"] as? [[String: Any]] ?? []
+
+        // Dubbed videos repeat each audio itag once per language, with the original last.
+        let tracks = items.compactMap { $0["audioTrack"] as? [String: Any] }
+        let track = tracks.first { ($0["displayName"] as? String)?.contains("original") == true } ??
+            tracks.first { $0["audioIsDefault"] as? Bool == true } ?? tracks.first
+        let trackID = track?["id"] as? String
+
+        var seen = Set<String>()
+        return items.compactMap { item in
+            let itemTrackID = (item["audioTrack"] as? [String: Any])?["id"] as? String
+            // Live and OTF links lead to numbered pieces rather than a whole file.
+            guard itemTrackID == nil || itemTrackID == trackID,
+                  item["targetDurationSec"] == nil,
+                  item["type"] as? String != "FORMAT_STREAM_TYPE_OTF",
+                  let link = item["url"] as? String, let url = URL(string: link),
+                  let format = makeFormat(from: item, url: url),
+                  seen.insert(format.id).inserted else { return nil }
+            return format
+        }
+    }
+
+    private static func makeFormat(from item: [String: Any], url: URL) -> YouTubeMediaFormat? {
+        guard let itag = item["itag"] as? Int, let mime = item["mimeType"] as? String else { return nil }
+        let hasVideo = mime.lowercased().hasPrefix("video/")
+        let hasAudio = mime.lowercased().hasPrefix("audio/") ||
+            ((item["audioQuality"] as? String) != nil)
+        let quality = (item["qualityLabel"] as? String) ??
+            (item["audioQuality"] as? String)?.replacingOccurrences(of: "AUDIO_QUALITY_", with: "").capitalized ??
+            (item["quality"] as? String)?.replacingOccurrences(of: "_", with: " ").capitalized ??
+            "Standard"
+        return YouTubeMediaFormat(
+            id: String(itag), url: url, mimeType: mime, quality: quality,
+            hasVideo: hasVideo, hasAudio: hasAudio, bitrate: item["bitrate"] as? Int
+        )
+    }
+
+    private static func queryValue(_ name: String, in components: URLComponents?) -> String? {
+        components?.queryItems?.first { $0.name == name }?.value
+    }
+
+    private static func firstJSONString(matching pattern: String, in html: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+
+        // Decode JSON escapes such as \/ and \u0026 rather than
+        // trying to normalize individual escape sequences by hand.
+        let encoded = "\"\(html[range])\""
+        guard let data = encoded.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) as? String
+    }
+
     private static func extractPlayerURL(from html: String) -> URL? {
         let patterns = [
             #""jsUrl"\s*:\s*"([^"]+)""#,
             #""PLAYER_JS_URL"\s*:\s*"([^"]+)""#
         ]
         for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-                  let range = Range(match.range(at: 1), in: html) else { continue }
-
-            // Decode JSON escapes such as \/ and \u0026 rather than
-            // trying to normalize individual escape sequences by hand.
-            let encoded = "\"\(html[range])\""
-            guard let data = encoded.data(using: .utf8),
-                  let raw = (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) as? String else {
-                continue
-            }
-
+            guard let raw = firstJSONString(matching: pattern, in: html) else { continue }
             let absolute = raw.hasPrefix("//") ? "https:\(raw)" :
                 (raw.hasPrefix("/") ? "https://www.youtube.com\(raw)" : raw)
             if let url = URL(string: absolute),
