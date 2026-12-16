@@ -119,7 +119,7 @@ enum YouTubeExtractor {
         }
         let signatureChallenges = rawFormats.compactMap { item -> String? in
             guard let cipher = item["signatureCipher"] as? String,
-                  let components = URLComponents(string: "https://placeholder.invalid/?\\(cipher)") else { return nil }
+                  let components = URLComponents(string: "https://placeholder.invalid/?\(cipher)") else { return nil }
             return components.queryItems?.first(where: { $0.name == "s" })?.value
         }
 
@@ -148,7 +148,7 @@ enum YouTubeExtractor {
             if let rawURL = item["url"] as? String, let directURL = URL(string: rawURL) {
                 mediaURL = applyingNChallenge(to: directURL, solved: solvedN) ?? directURL
             } else if let cipher = item["signatureCipher"] as? String,
-                      let cipherComponents = URLComponents(string: "https://placeholder.invalid/?\\(cipher)"),
+                      let cipherComponents = URLComponents(string: "https://placeholder.invalid/?\(cipher)"),
                       let rawBaseURL = cipherComponents.queryItems?.first(where: { $0.name == "url" })?.value,
                       let baseURL = URL(string: rawBaseURL),
                       let challenge = cipherComponents.queryItems?.first(where: { $0.name == "s" })?.value,
@@ -195,8 +195,8 @@ enum YouTubeExtractor {
             let raw = String(html[range])
                 .replacingOccurrences(of: #"\\/"#, with: "/")
                 .replacingOccurrences(of: #"\\u0026"#, with: "&")
-            let absolute = raw.hasPrefix("//") ? "https:\\(raw)" :
-                (raw.hasPrefix("/") ? "https://www.youtube.com\\(raw)" : raw)
+            let absolute = raw.hasPrefix("//") ? "https:\(raw)" :
+                (raw.hasPrefix("/") ? "https://www.youtube.com\(raw)" : raw)
             if let url = URL(string: absolute), url.scheme == "https" { return url }
         }
         return nil
