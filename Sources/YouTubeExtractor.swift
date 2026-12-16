@@ -185,19 +185,30 @@ enum YouTubeExtractor {
 
     private static func extractPlayerURL(from html: String) -> URL? {
         let patterns = [
-            #""jsUrl"\\s*:\\s*"([^"]+)""#,
-            #""PLAYER_JS_URL"\\s*:\\s*"([^"]+)""#
+            #""jsUrl"\s*:\s*"([^"]+)""#,
+            #""PLAYER_JS_URL"\s*:\s*"([^"]+)""#
         ]
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern),
                   let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
                   let range = Range(match.range(at: 1), in: html) else { continue }
-            let raw = String(html[range])
-                .replacingOccurrences(of: #"\\/"#, with: "/")
-                .replacingOccurrences(of: #"\\u0026"#, with: "&")
+
+            // Decode JSON escapes such as \/ and \u0026 rather than
+            // trying to normalize individual escape sequences by hand.
+            let encoded = "\"\(html[range])\""
+            guard let data = encoded.data(using: .utf8),
+                  let raw = (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) as? String else {
+                continue
+            }
+
             let absolute = raw.hasPrefix("//") ? "https:\(raw)" :
                 (raw.hasPrefix("/") ? "https://www.youtube.com\(raw)" : raw)
-            if let url = URL(string: absolute), url.scheme == "https" { return url }
+            if let url = URL(string: absolute),
+               url.scheme == "https",
+               let host = url.host?.lowercased(),
+               host == "youtube.com" || host.hasSuffix(".youtube.com") {
+                return url
+            }
         }
         return nil
     }
