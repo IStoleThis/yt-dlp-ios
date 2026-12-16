@@ -194,13 +194,13 @@ final class NativeMediaManager: ObservableObject {
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
             lastSavedURL = destination
             let sizeDescription = ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
-            statusMessage = "Saved to Downloads (\\(sizeDescription))."
+            statusMessage = "Saved to Downloads (\(sizeDescription))."
         } catch is CancellationError {
             statusMessage = "Download cancelled."
         } catch let error as URLError where error.code == .timedOut {
             statusMessage = "Download timed out while waiting for YouTube. Please try again."
         } catch {
-            statusMessage = "Download failed: \\(error.localizedDescription)"
+            statusMessage = "Download failed: \(error.localizedDescription)"
         }
     }
 
@@ -215,9 +215,9 @@ final class NativeMediaManager: ObservableObject {
             case .invalidResponse:
                 return "The server returned an invalid response."
             case .httpStatus(let code):
-                return "The media server returned HTTP \\(code)."
+                return "The media server returned HTTP \(code)."
             case .unexpectedContentType(let type):
-                return "The server returned a webpage instead of media (\\(type))."
+                return "The server returned a webpage instead of media (\(type))."
             case .emptyFile:
                 return "The server returned an empty media file."
             }
