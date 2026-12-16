@@ -67,7 +67,7 @@ final class NativeMediaManager: ObservableObject {
                 )
             }.sorted { $0.modifiedAt > $1.modifiedAt }
         } catch {
-            statusMessage = "Could not load the in-app library: \\(error.localizedDescription)"
+            statusMessage = "Could not load the in-app library: \(error.localizedDescription)"
         }
     }
 
@@ -76,7 +76,7 @@ final class NativeMediaManager: ObservableObject {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            statusMessage = "Audio session setup failed: \\(error.localizedDescription)"
+            statusMessage = "Audio session setup failed: \(error.localizedDescription)"
         }
         player.pause()
         player = AVPlayer(url: media.url)
@@ -98,7 +98,7 @@ final class NativeMediaManager: ObservableObject {
             refreshDownloads()
             if lastSavedURL == media.url { lastSavedURL = nil }
         } catch {
-            statusMessage = "Could not delete file: \\(error.localizedDescription)"
+            statusMessage = "Could not delete file: \(error.localizedDescription)"
         }
     }
 
