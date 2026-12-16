@@ -134,17 +134,49 @@ final class NativeMediaManager: ObservableObject {
     }
 
     private func download(from url: URL, filename: String) async {
+        guard !isDownloading else { return }
         isDownloading = true
-        statusMessage = "Downloading…"
+        statusMessage = "Connecting to media server…"
         lastSavedURL = nil
         defer { isDownloading = false }
 
         do {
-            let (temporaryURL, response) = try await URLSession.shared.download(from: url)
-            if let http = response as? HTTPURLResponse,
-               !(200...299).contains(http.statusCode) {
-                throw InspectionError.invalidResponse
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 45
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                forHTTPHeaderField: "User-Agent"
+            )
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+
+            // Use a bounded resource timeout so a stalled media response cannot
+            // leave the UI in the downloading state indefinitely.
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 45
+            configuration.timeoutIntervalForResource = 180
+            configuration.waitsForConnectivity = false
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+
+            statusMessage = "Downloading media…"
+            let (temporaryURL, response) = try await session.download(for: request)
+
+            guard let http = response as? HTTPURLResponse else {
+                throw DownloadError.invalidResponse
             }
+            guard (200...299).contains(http.statusCode) else {
+                throw DownloadError.httpStatus(http.statusCode)
+            }
+
+            let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+            guard !mime.contains("text/html") else {
+                throw DownloadError.unexpectedContentType(mime)
+            }
+
+            let attributes = try FileManager.default.attributesOfItem(atPath: temporaryURL.path)
+            let byteCount = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            guard byteCount > 0 else { throw DownloadError.emptyFile }
 
             let downloadsDirectory = FileManager.default.urls(
                 for: .documentDirectory,
@@ -161,9 +193,34 @@ final class NativeMediaManager: ObservableObject {
             )
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
             lastSavedURL = destination
-            statusMessage = "Saved to Downloads."
+            let sizeDescription = ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
+            statusMessage = "Saved to Downloads (\(sizeDescription))."
+        } catch is CancellationError {
+            statusMessage = "Download cancelled."
+        } catch let error as URLError where error.code == .timedOut {
+            statusMessage = "Download timed out while waiting for YouTube. Please try again."
         } catch {
             statusMessage = "Download failed: \(error.localizedDescription)"
+        }
+    }
+
+    private enum DownloadError: LocalizedError {
+        case invalidResponse
+        case httpStatus(Int)
+        case unexpectedContentType(String)
+        case emptyFile
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidResponse:
+                return "The server returned an invalid response."
+            case .httpStatus(let code):
+                return "The media server returned HTTP \(code)."
+            case .unexpectedContentType(let type):
+                return "The server returned a webpage instead of media (\(type))."
+            case .emptyFile:
+                return "The server returned an empty media file."
+            }
         }
     }
 
