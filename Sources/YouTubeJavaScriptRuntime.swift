@@ -6,19 +6,12 @@ struct JavaScriptExecutionResult {
     let messages: [String]
 }
 
-/// Runs extractor-supplied JavaScript in Apple's WebKit engine.
-///
-/// This is the iOS-native execution layer for the upcoming yt-dlp EJS
-/// challenge-provider adapter. It does not itself discover or solve
-/// YouTube challenges; the adapter must supply the maintained solver script.
+/// Executes extractor-supplied JavaScript using the iOS system WebKit engine.
+/// This is a runtime foundation; a yt-dlp EJS challenge adapter must supply
+/// and configure the maintained solver program before YouTube can use it.
 @MainActor
 final class YouTubeJavaScriptRuntime: NSObject, WKScriptMessageHandler {
-    private let webView: WKWebView
-    private var isPageReady = false
-    private var readyContinuation: CheckedContinuation<Void, Error>?
-    private var messages: [String] = []
-
-    override init() {
+    private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
 
@@ -50,22 +43,24 @@ final class YouTubeJavaScriptRuntime: NSObject, WKScriptMessageHandler {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
-        super.init()
         controller.add(self, name: "ytdlpLogger")
+        configuration.userContentController = controller
+        return WKWebView(frame: .zero, configuration: configuration)
+    }()
 
-        let finalConfiguration = WKWebViewConfiguration()
-        finalConfiguration.websiteDataStore = .nonPersistent()
-        finalConfiguration.userContentController = controller
-        webView = WKWebView(frame: .zero, configuration: finalConfiguration)
-        superInitWebView()
+    private var isPageReady = false
+    private var readyContinuation: CheckedContinuation<Void, Error>?
+    private var messages: [String] = []
+
+    override init() {
+        super.init()
+        webView.navigationDelegate = self
     }
 
-    /// Execute a JavaScript program in an isolated, non-persistent WebKit view.
-    /// The caller is responsible for supplying a trusted, bounded solver script.
+    /// Runs a trusted JavaScript program in a non-persistent WebKit context.
     func execute(_ source: String) async throws -> JavaScriptExecutionResult {
         try await preparePageIfNeeded()
         messages.removeAll(keepingCapacity: true)
-
         let value = try await webView.evaluateJavaScript(source)
         return JavaScriptExecutionResult(value: value, messages: messages)
     }
@@ -90,11 +85,6 @@ final class YouTubeJavaScriptRuntime: NSObject, WKScriptMessageHandler {
                 baseURL: URL(string: "https://localhost/")
             )
         }
-    }
-
-    // The initial document is local and has no network access or persisted cookies.
-    private func superInitWebView() {
-        webView.navigationDelegate = self
     }
 }
 
