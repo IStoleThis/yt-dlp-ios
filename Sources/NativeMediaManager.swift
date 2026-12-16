@@ -89,7 +89,8 @@ final class NativeMediaManager: ObservableObject {
 
     func delete(_ media: DownloadedMedia) {
         do {
-            if player.currentItem?.asset as? AVURLAsset == AVURLAsset(url: media.url) {
+            if let currentAsset = player.currentItem?.asset as? AVURLAsset,
+               currentAsset.url == media.url {
                 player.pause()
                 player.replaceCurrentItem(with: nil)
             }
