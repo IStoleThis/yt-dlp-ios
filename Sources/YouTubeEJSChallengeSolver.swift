@@ -72,9 +72,9 @@ final class YouTubeEJSChallengeSolver {
         if (typeof structuredClone !== "function") {
           function structuredClone(value) { return JSON.parse(JSON.stringify(value)); }
         }
-        \\(library)
-        \\(core)
-        JSON.stringify(jsc.default(\\(inputJSON)));
+        \(library)
+        \(core)
+        JSON.stringify(jsc.default(\(inputJSON)));
         """
 
         let result = try await runtime.execute(program)
