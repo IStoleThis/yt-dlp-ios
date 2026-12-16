@@ -25,8 +25,8 @@ final class YouTubeEJSChallengeSolver {
 
     private let runtime: YouTubeJavaScriptRuntime
 
-    init(runtime: YouTubeJavaScriptRuntime = YouTubeJavaScriptRuntime()) {
-        self.runtime = runtime
+    init(runtime: YouTubeJavaScriptRuntime? = nil) {
+        self.runtime = runtime ?? YouTubeJavaScriptRuntime()
     }
 
     /// Solves both challenge families in one EJS invocation, grouped against
