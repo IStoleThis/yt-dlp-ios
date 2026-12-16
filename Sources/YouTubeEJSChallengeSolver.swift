@@ -64,19 +64,17 @@ final class YouTubeEJSChallengeSolver {
         }
 
         let program = """
-        (() => {
-          const require = (name) => {
-            const value = (window.lib?.lib ?? window.lib)?.[name];
-            if (!value) throw new Error("Missing EJS library: " + name);
-            return value;
-          };
-          if (typeof structuredClone !== "function") {
-            window.structuredClone = value => JSON.parse(JSON.stringify(value));
-          }
-          \(library)
-          \(core)
-          return JSON.stringify(window.jsc.default(\(inputJSON)));
-        })();
+        function require(name) {
+          const value = (lib?.lib ?? lib)?.[name];
+          if (!value) throw new Error("Missing EJS library: " + name);
+          return value;
+        }
+        if (typeof structuredClone !== "function") {
+          function structuredClone(value) { return JSON.parse(JSON.stringify(value)); }
+        }
+        \\(library)
+        \\(core)
+        JSON.stringify(jsc.default(\\(inputJSON)));
         """
 
         let result = try await runtime.execute(program)
