@@ -1,9 +1,11 @@
 import SwiftUI
 import UIKit
+import AVKit
 
 struct ContentView: View {
     @State private var urlText = ""
     @StateObject private var mediaManager = NativeMediaManager()
+    @State private var showingMediaPlayer = false
 
     private var isValidURL: Bool {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -22,6 +24,7 @@ struct ContentView: View {
                     intro
                     urlCard
                     inspectionCard
+                    downloadsLibrary
                     formatCard
                     engineNotice
                     footer
@@ -30,6 +33,21 @@ struct ContentView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 36)
             }
+        }
+        .onAppear { mediaManager.refreshDownloads() }
+        .sheet(isPresented: $showingMediaPlayer, onDismiss: { mediaManager.pausePlayback() }) {
+            NavigationStack {
+                VideoPlayer(player: mediaManager.playbackPlayer)
+                    .background(.black)
+                    .navigationTitle("Now Playing")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { showingMediaPlayer = false }
+                        }
+                    }
+            }
+            .preferredColorScheme(.dark)
         }
     }
 
@@ -241,6 +259,71 @@ struct ContentView: View {
             .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
         }
+    }
+
+    private var downloadsLibrary: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("MY LIBRARY", systemImage: "play.rectangle.on.rectangle")
+                    .font(.caption.weight(.bold)).tracking(1.1)
+                    .foregroundStyle(.cyan)
+                Spacer()
+                Button {
+                    mediaManager.refreshDownloads()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.cyan)
+            }
+
+            if mediaManager.downloadedMedia.isEmpty {
+                Text("Your downloaded audio and video will appear here.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(mediaManager.downloadedMedia) { media in
+                    HStack(spacing: 10) {
+                        Button {
+                            mediaManager.play(media)
+                            showingMediaPlayer = true
+                        } label: {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 27))
+                                .foregroundStyle(.cyan)
+                        }
+                        .buttonStyle(.plain)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(media.filename)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            Text(ByteCountFormatter.string(fromByteCount: media.fileSize, countStyle: .file))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        ShareLink(item: media.url) {
+                            Image(systemName: "square.and.arrow.up")
+                                .foregroundStyle(.cyan)
+                        }
+                        Button(role: .destructive) {
+                            mediaManager.delete(media)
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.red.opacity(0.85))
+                        }
+                    }
+                    .padding(11)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+                }
+            }
+        }
+        .padding(18)
+        .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
     }
 
     private var formatCard: some View {

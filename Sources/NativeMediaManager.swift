@@ -1,5 +1,15 @@
 import Foundation
 import Combine
+import AVFoundation
+
+struct DownloadedMedia: Identifiable {
+    let url: URL
+    let fileSize: Int64
+    let modifiedAt: Date
+
+    var id: String { url.absoluteString }
+    var filename: String { url.lastPathComponent }
+}
 
 struct MediaInspection: Equatable {
     enum Kind: Equatable {
@@ -21,9 +31,13 @@ final class NativeMediaManager: ObservableObject {
     @Published private(set) var isDownloading = false
     @Published private(set) var statusMessage: String?
     @Published private(set) var lastSavedURL: URL?
+    @Published private(set) var downloadedMedia: [DownloadedMedia] = []
     @Published private(set) var videoInfo: YouTubeVideoInfo?
     @Published private(set) var availableFormats: [YouTubeMediaFormat] = []
     @Published var selectedFormatID: String?
+
+    private var player = AVPlayer()
+    var playbackPlayer: AVPlayer { player }
 
     var selectedFormat: YouTubeMediaFormat? {
         availableFormats.first { $0.id == selectedFormatID }
@@ -33,6 +47,65 @@ final class NativeMediaManager: ObservableObject {
         "mp4", "m4v", "mov", "webm", "mkv", "mp3", "m4a",
         "aac", "wav", "flac", "ogg", "opus"
     ]
+
+    func refreshDownloads() {
+        let directory = downloadsDirectory
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let urls = try FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            )
+            downloadedMedia = urls.compactMap { url in
+                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                      (values.fileSize ?? 0) > 0 else { return nil }
+                return DownloadedMedia(
+                    url: url,
+                    fileSize: Int64(values.fileSize ?? 0),
+                    modifiedAt: values.contentModificationDate ?? .distantPast
+                )
+            }.sorted { $0.modifiedAt > $1.modifiedAt }
+        } catch {
+            statusMessage = "Could not load the in-app library: \(error.localizedDescription)"
+        }
+    }
+
+    func play(_ media: DownloadedMedia) {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            statusMessage = "Audio session setup failed: \(error.localizedDescription)"
+        }
+        player.pause()
+        player = AVPlayer(url: media.url)
+        player.play()
+    }
+
+    func pausePlayback() {
+        player.pause()
+    }
+
+    func delete(_ media: DownloadedMedia) {
+        do {
+            if let currentAsset = player.currentItem?.asset as? AVURLAsset,
+               currentAsset.url == media.url {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+            }
+            try FileManager.default.removeItem(at: media.url)
+            refreshDownloads()
+            if lastSavedURL == media.url { lastSavedURL = nil }
+        } catch {
+            statusMessage = "Could not delete file: \(error.localizedDescription)"
+        }
+    }
+
+    private var downloadsDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Downloads", isDirectory: true)
+    }
 
     func inspect(_ rawValue: String) async {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -178,14 +251,8 @@ final class NativeMediaManager: ObservableObject {
             let byteCount = (attributes[.size] as? NSNumber)?.int64Value ?? 0
             guard byteCount > 0 else { throw DownloadError.emptyFile }
 
-            let downloadsDirectory = FileManager.default.urls(
-                for: .documentDirectory,
-                in: .userDomainMask
-            )[0].appendingPathComponent("Downloads", isDirectory: true)
-            try FileManager.default.createDirectory(
-                at: downloadsDirectory,
-                withIntermediateDirectories: true
-            )
+            let downloadsDirectory = self.downloadsDirectory
+            try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
 
             let destination = Self.uniqueDestination(
                 in: downloadsDirectory,
@@ -193,6 +260,7 @@ final class NativeMediaManager: ObservableObject {
             )
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
             lastSavedURL = destination
+            refreshDownloads()
             let sizeDescription = ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
             statusMessage = "Saved to Downloads (\(sizeDescription))."
         } catch is CancellationError {
