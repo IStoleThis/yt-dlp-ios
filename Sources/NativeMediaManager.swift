@@ -217,11 +217,16 @@ final class NativeMediaManager: ObservableObject {
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.timeoutInterval = 45
+            // Match the Safari client identity used when requesting YouTube formats.
+            // Mixing an iPhone UA with visionOS-client format URLs can trigger CDN 403s.
             request.setValue(
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
                 forHTTPHeaderField: "User-Agent"
             )
             request.setValue("*/*", forHTTPHeaderField: "Accept")
+            request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+            request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
             // Use a bounded resource timeout so a stalled media response cannot
             // leave the UI in the downloading state indefinitely.
@@ -283,6 +288,9 @@ final class NativeMediaManager: ObservableObject {
             case .invalidResponse:
                 return "The server returned an invalid response."
             case .httpStatus(let code):
+                if code == 403 {
+                    return "YouTube refused this media request (HTTP 403). Re-inspect the video to refresh its format URLs, then try again."
+                }
                 return "The media server returned HTTP \(code)."
             case .unexpectedContentType(let type):
                 return "The server returned a webpage instead of media (\(type))."
