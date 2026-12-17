@@ -30,6 +30,24 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Download BeeWare iOS Python framework
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/Python-3.13-iOS-support.b18.tar.gz"
+          mkdir -p "$RUNNER_TEMP/python-support"
+          curl --fail --location --retry 3 \
+            "https://github.com/beeware/Python-Apple-support/releases/download/3.13-b18/Python-3.13-iOS-support.b18.tar.gz" \
+            --output "$ARCHIVE"
+          tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/python-support"
+          FRAMEWORK="$(find "$RUNNER_TEMP/python-support" -type d -name Python.xcframework -print -quit)"
+          if [ -z "$FRAMEWORK" ]; then
+            echo "Python.xcframework was not found in the BeeWare archive"
+            find "$RUNNER_TEMP/python-support" -maxdepth 4 -print
+            exit 1
+          fi
+          cp -R "$FRAMEWORK" "$GITHUB_WORKSPACE/Python.xcframework"
+          test -d "$GITHUB_WORKSPACE/Python.xcframework/ios-arm64"
+
       - name: Generate Xcode project
         run: xcodegen generate
 
