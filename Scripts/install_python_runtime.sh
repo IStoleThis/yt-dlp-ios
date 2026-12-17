@@ -57,7 +57,7 @@ PLIST
 install_python_extension() {
   local full_ext="$1"
   local relative_ext="${full_ext#"$APP_BUNDLE"/}"
-  local python_ext="${full_ext#"$PYTHON_INSTALL_BASE"/}"
+  local python_ext="${full_ext#"$PYTHON_DYNLIB_DIR"/}"
   local module_path="${python_ext%%.*}"
   local module_name="${module_path//\//.}"
   local bundle_id
@@ -81,9 +81,15 @@ if [ -z "$PYTHON_VERSION_DIR" ]; then
   exit 1
 fi
 
+PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
+if [ ! -d "$PYTHON_DYNLIB_DIR" ]; then
+  echo "error: Python dynamic standard-library modules are missing: $PYTHON_DYNLIB_DIR"
+  exit 1
+fi
+
 while IFS= read -r full_ext; do
   install_python_extension "$full_ext"
-done < <(find "$PYTHON_VERSION_DIR" -type f -name '*.so' -print)
+done < <(find "$PYTHON_DYNLIB_DIR" -type f -name '*.so' -print)
 
 rm -f "$APP_BUNDLE/dylib-Info-template.plist"
 echo "Embedded Python standard library installed from $PYTHON_SLICE"
