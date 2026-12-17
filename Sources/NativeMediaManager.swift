@@ -288,6 +288,9 @@ final class NativeMediaManager: ObservableObject {
             case .invalidResponse:
                 return "The server returned an invalid response."
             case .httpStatus(let code):
+                if code == 403 {
+                    return "YouTube refused this media request (HTTP 403). Re-inspect the video to refresh its format URLs, then try again."
+                }
                 return "The media server returned HTTP \(code)."
             case .unexpectedContentType(let type):
                 return "The server returned a webpage instead of media (\(type))."
