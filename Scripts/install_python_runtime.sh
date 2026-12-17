@@ -33,38 +33,39 @@ PYTHON_VERSION="python3.13"
 PYTHON_VERSION_DIR="$PYTHON_INSTALL_BASE/$PYTHON_VERSION"
 mkdir -p "$PYTHON_INSTALL_BASE" "$PYTHON_VERSION_DIR"
 
-# BeeWare places the framework library and the pure-Python standard library
-# in different locations in some release layouts. Do not treat the
-# libpython3.13.dylib symlink as the standard-library version directory.
-PYTHON_STDLIB_SOURCE="$(find "$PYTHON_SLICE" -type d -path "*/lib/$PYTHON_VERSION" -print -quit)"
+# BeeWare's iOS device slice stores the standard library under
+# lib-arm64/python3.13; the simulator slice may use a different arch folder.
+# CPython is configured with PYTHONHOME=$APP_BUNDLE/python, so normalize
+# either layout into python/lib/python3.13.
+PYTHON_STDLIB_SOURCE=""
+for candidate in "$PYTHON_SLICE"/lib-*/python3.13; do
+  if [ -d "$candidate" ]; then
+    PYTHON_STDLIB_SOURCE="$candidate"
+    break
+  fi
+done
+
 if [ -z "$PYTHON_STDLIB_SOURCE" ]; then
-  echo "error: Could not locate $PYTHON_VERSION inside $PYTHON_SLICE."
+  echo "error: Could not locate Python 3.13 standard library in $PYTHON_SLICE."
   echo "BeeWare slice contents:"
   find "$PYTHON_SLICE" -maxdepth 6 -print
   exit 1
 fi
 
-# Keep the interpreter framework/symlink at python/lib, and copy the
-# standard library into the PYTHONHOME layout expected by CPython.
-rsync -au --delete "$PYTHON_SLICE/lib/" "$PYTHON_INSTALL_BASE/"
-rsync -au --delete "$PYTHON_STDLIB_SOURCE/" "$PYTHON_VERSION_DIR/"
-
-# Locate the architecture-specific extension modules. Prefer the
-# lib-dynload directory adjacent to the standard library; otherwise find
-# the slice-specific copy elsewhere in the BeeWare slice.
 PYTHON_DYNLIB_SOURCE="$PYTHON_STDLIB_SOURCE/lib-dynload"
 if [ ! -d "$PYTHON_DYNLIB_SOURCE" ]; then
-  PYTHON_DYNLIB_SOURCE="$(find "$PYTHON_SLICE" -type d -name lib-dynload -print -quit)"
-fi
-if [ -z "$PYTHON_DYNLIB_SOURCE" ] || [ ! -d "$PYTHON_DYNLIB_SOURCE" ]; then
-  echo "error: Could not locate the iOS $PYTHON_VERSION/lib-dynload directory."
-  find "$PYTHON_SLICE" -maxdepth 7 -print
+  echo "error: Expected lib-dynload folder is missing: $PYTHON_DYNLIB_SOURCE"
+  find "$PYTHON_STDLIB_SOURCE" -maxdepth 3 -print
   exit 1
 fi
 
+# Preserve the framework libraries supplied by BeeWare, but install the
+# standard-library tree at the canonical PYTHONHOME location used by Swift.
+rsync -au "$PYTHON_SLICE/lib/" "$PYTHON_INSTALL_BASE/"
+mkdir -p "$PYTHON_VERSION_DIR"
+rsync -au --delete "$PYTHON_STDLIB_SOURCE/" "$PYTHON_VERSION_DIR/"
+
 PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
-mkdir -p "$PYTHON_DYNLIB_DIR"
-rsync -au --delete "$PYTHON_DYNLIB_SOURCE/" "$PYTHON_DYNLIB_DIR/"
 
 mkdir -p "$APP_BUNDLE/app"
 rsync -au --delete "$PROJECT_DIR/app/" "$APP_BUNDLE/app/"
