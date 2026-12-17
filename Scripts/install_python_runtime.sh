@@ -23,14 +23,48 @@ esac
 
 if [ ! -d "$PYTHON_SLICE/lib" ]; then
   echo "error: Expected Python library directory is missing: $PYTHON_SLICE/lib"
-  find "$PROJECT_DIR/Python.xcframework" -maxdepth 3 -type d -print
+  find "$PROJECT_DIR/Python.xcframework" -maxdepth 4 -print
   exit 1
 fi
 
 PYTHON_HOME="$APP_BUNDLE/python"
 PYTHON_INSTALL_BASE="$PYTHON_HOME/lib"
-mkdir -p "$PYTHON_INSTALL_BASE"
+PYTHON_VERSION="python3.13"
+PYTHON_VERSION_DIR="$PYTHON_INSTALL_BASE/$PYTHON_VERSION"
+mkdir -p "$PYTHON_INSTALL_BASE" "$PYTHON_VERSION_DIR"
+
+# BeeWare places the framework library and the pure-Python standard library
+# in different locations in some release layouts. Do not treat the
+# libpython3.13.dylib symlink as the standard-library version directory.
+PYTHON_STDLIB_SOURCE="$(find "$PYTHON_SLICE" -type d -path "*/lib/$PYTHON_VERSION" -print -quit)"
+if [ -z "$PYTHON_STDLIB_SOURCE" ]; then
+  echo "error: Could not locate $PYTHON_VERSION inside $PYTHON_SLICE."
+  echo "BeeWare slice contents:"
+  find "$PYTHON_SLICE" -maxdepth 6 -print
+  exit 1
+fi
+
+# Keep the interpreter framework/symlink at python/lib, and copy the
+# standard library into the PYTHONHOME layout expected by CPython.
 rsync -au --delete "$PYTHON_SLICE/lib/" "$PYTHON_INSTALL_BASE/"
+rsync -au --delete "$PYTHON_STDLIB_SOURCE/" "$PYTHON_VERSION_DIR/"
+
+# Locate the architecture-specific extension modules. Prefer the
+# lib-dynload directory adjacent to the standard library; otherwise find
+# the slice-specific copy elsewhere in the BeeWare slice.
+PYTHON_DYNLIB_SOURCE="$PYTHON_STDLIB_SOURCE/lib-dynload"
+if [ ! -d "$PYTHON_DYNLIB_SOURCE" ]; then
+  PYTHON_DYNLIB_SOURCE="$(find "$PYTHON_SLICE" -type d -name lib-dynload -print -quit)"
+fi
+if [ -z "$PYTHON_DYNLIB_SOURCE" ] || [ ! -d "$PYTHON_DYNLIB_SOURCE" ]; then
+  echo "error: Could not locate the iOS $PYTHON_VERSION/lib-dynload directory."
+  find "$PYTHON_SLICE" -maxdepth 7 -print
+  exit 1
+fi
+
+PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
+mkdir -p "$PYTHON_DYNLIB_DIR"
+rsync -au --delete "$PYTHON_DYNLIB_SOURCE/" "$PYTHON_DYNLIB_DIR/"
 
 mkdir -p "$APP_BUNDLE/app"
 rsync -au --delete "$PROJECT_DIR/app/" "$APP_BUNDLE/app/"
@@ -75,30 +109,11 @@ install_python_extension() {
   printf '%s\n' "${relative_ext%.so}.fwork" > "$framework_path/$module_name.origin"
 }
 
-# The Python version directory may be a symlink in the BeeWare
-# distribution, so do not use find -type d to discover it.
-PYTHON_VERSION="$(/bin/ls -1 "$PYTHON_INSTALL_BASE" | /usr/bin/head -n 1)"
-if [ -z "$PYTHON_VERSION" ]; then
-  echo "error: Could not locate the bundled Python standard library in $PYTHON_INSTALL_BASE."
-  echo "Contents of Python lib directory:"
-  /bin/ls -la "$PYTHON_INSTALL_BASE" || true
-  exit 1
-fi
-
-PYTHON_VERSION_DIR="$PYTHON_INSTALL_BASE/$PYTHON_VERSION"
-PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
-if [ ! -d "$PYTHON_DYNLIB_DIR" ]; then
-  echo "error: Python dynamic standard-library modules are missing: $PYTHON_DYNLIB_DIR"
-  echo "Contents of Python version directory:"
-  /bin/ls -la "$PYTHON_VERSION_DIR" || true
-  exit 1
-fi
-
 echo "Preparing Python $PYTHON_VERSION binary extension modules..."
 while IFS= read -r full_ext; do
   install_python_extension "$full_ext"
 done < <(find "$PYTHON_DYNLIB_DIR" -name '*.so' -print)
 
 rm -f "$APP_BUNDLE/dylib-Info-template.plist"
-echo "Embedded Python standard library installed from $PYTHON_SLICE"
+echo "Embedded Python standard library installed from $PYTHON_STDLIB_SOURCE"
 echo "Python extension modules packaged as individual iOS frameworks."
