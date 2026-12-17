@@ -26,3 +26,14 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: NO
         SWIFT_EMIT_LOC_STRINGS: YES
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)"
+        HEADER_SEARCH_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/Python.framework/Headers"
+    dependencies:
+      - framework: Python.xcframework
+        embed: true
+        codeSign: false
+    postBuildScripts:
+      - name: Install embedded Python runtime
+        path: Scripts/install_python_runtime.sh
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
