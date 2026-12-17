@@ -75,21 +75,29 @@ install_python_extension() {
   printf '%s\n' "${relative_ext%.so}.fwork" > "$framework_path/$module_name.origin"
 }
 
-PYTHON_VERSION_DIR="$(find "$PYTHON_INSTALL_BASE" -mindepth 1 -maxdepth 1 -type d -name 'python3.*' -print -quit)"
-if [ -z "$PYTHON_VERSION_DIR" ]; then
-  echo "error: Could not locate the bundled Python standard library."
+# The Python version directory may be a symlink in the BeeWare
+# distribution, so do not use find -type d to discover it.
+PYTHON_VERSION="$(/bin/ls -1 "$PYTHON_INSTALL_BASE" | /usr/bin/head -n 1)"
+if [ -z "$PYTHON_VERSION" ]; then
+  echo "error: Could not locate the bundled Python standard library in $PYTHON_INSTALL_BASE."
+  echo "Contents of Python lib directory:"
+  /bin/ls -la "$PYTHON_INSTALL_BASE" || true
   exit 1
 fi
 
+PYTHON_VERSION_DIR="$PYTHON_INSTALL_BASE/$PYTHON_VERSION"
 PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
 if [ ! -d "$PYTHON_DYNLIB_DIR" ]; then
   echo "error: Python dynamic standard-library modules are missing: $PYTHON_DYNLIB_DIR"
+  echo "Contents of Python version directory:"
+  /bin/ls -la "$PYTHON_VERSION_DIR" || true
   exit 1
 fi
 
+echo "Preparing Python $PYTHON_VERSION binary extension modules..."
 while IFS= read -r full_ext; do
   install_python_extension "$full_ext"
-done < <(find "$PYTHON_DYNLIB_DIR" -type f -name '*.so' -print)
+done < <(find "$PYTHON_DYNLIB_DIR" -name '*.so' -print)
 
 rm -f "$APP_BUNDLE/dylib-Info-template.plist"
 echo "Embedded Python standard library installed from $PYTHON_SLICE"
