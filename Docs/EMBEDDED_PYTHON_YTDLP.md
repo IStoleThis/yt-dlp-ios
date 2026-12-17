@@ -20,7 +20,7 @@ BeeWare's Python-Apple-support package provides a prebuilt XCFramework and helpe
 
 ## Implementation sequence
 
-1. **Runtime proof of concept:** add the pinned Python XCFramework to the generated Xcode project, package the Python runtime/stdlib using the BeeWare helper scripts, initialize CPython once from Swift, and run a bundled import sys smoke test on an iOS simulator and a physical device.
+1. **Runtime proof of concept (in progress):** download the pinned BeeWare 3.13-b18 iOS XCFramework during CI, link/embed it through XcodeGen, package the matching iOS standard library and extension frameworks into the app, initialize CPython once from Swift, and verify `sys.platform == 'ios'` plus the expected Python 3.13 version. CI archive validation comes first; physical-device confirmation is still required.
 2. **Package proof of concept:** package pure-Python yt-dlp and its matching EJS Python package into the app's Python path. Verify import yt_dlp, yt_dlp.version.__version__, and extractor discovery on-device.
 3. **JavaScript challenge runtime:** evaluate an in-process QuickJS/QuickJS-NG integration that can satisfy yt-dlp's EJS runtime interface without spawning a process. This is a separate gate; do not claim full YouTube support until EJS challenge tests pass.
 4. **Swift adapter:** route YouTube inspection and downloads through upstream yt-dlp, stream progress/errors to Swift, and keep downloaded files in the existing in-app Downloads library.
@@ -30,7 +30,7 @@ BeeWare's Python-Apple-support package provides a prebuilt XCFramework and helpe
 
 - Do not bypass DRM, account restrictions, or access controls. Respect site restrictions and only download media the user is authorized to save.
 - Do not remove the existing SwiftUI library/player or direct-media URL downloader.
-- Do not merge the Python engine into main until the runtime builds, launches, and passes its smoke test on iOS.
+- Do not merge the Python engine into main until the runtime builds, launches, and passes its smoke test on an actual iOS device.
 - Do not claim that adding CPython alone fixes YouTube bot checks. The EJS runtime and any required authentication/session flow must be verified separately.
 - Expect a larger IPA because the embedded interpreter, standard library, and packages ship inside the app.
 
