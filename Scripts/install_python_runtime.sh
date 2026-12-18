@@ -96,7 +96,7 @@ python3 -m pip download --disable-pip-version-check --no-deps --only-binary=:all
 EJS_WHEEL="$TEMP_PACKAGES/yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl"
 echo "$EJS_WHEEL_SHA256  $EJS_WHEEL" | shasum -a 256 -c
 python3 -m zipfile -e "$EJS_WHEEL" "$SITE_PACKAGES"
-test -f "$SITE_PACKAGES/yt_dlp_ejs/yt/solver.py"
+test -f "$SITE_PACKAGES/yt_dlp_ejs/yt/solver/__init__.py"
 
 cat > "$APP_BUNDLE/dylib-Info-template.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
