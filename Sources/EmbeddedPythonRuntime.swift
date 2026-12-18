@@ -23,6 +23,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let pythonLibrary = pythonHome.appendingPathComponent("lib/python3.13", isDirectory: true)
         let dynamicLibrary = pythonLibrary.appendingPathComponent("lib-dynload", isDirectory: true)
         let appModules = resources.appendingPathComponent("app", isDirectory: true)
+        let ytDlpModules = appModules.appendingPathComponent("site-packages/yt_dlp", isDirectory: true)
         // Py_Initialize() has no error return: if it cannot import `encodings`
         // it prints a fatal error and exits the process, closing the app at
         // launch. Check for it first so a broken build reports here instead.
@@ -31,12 +32,13 @@ final class EmbeddedPythonRuntime: ObservableObject {
         guard FileManager.default.fileExists(atPath: pythonLibrary.path),
               FileManager.default.fileExists(atPath: encodingsPackage.path),
               FileManager.default.fileExists(atPath: dynamicLibrary.path),
-              FileManager.default.fileExists(atPath: appModules.path) else {
+              FileManager.default.fileExists(atPath: appModules.path),
+              FileManager.default.fileExists(atPath: ytDlpModules.appendingPathComponent("__init__.py").path) else {
             statusMessage = "The embedded Python standard library or app module folder is missing from this build."
             return
         }
 
-        let pythonPath = [pythonLibrary.path, dynamicLibrary.path, appModules.path]
+        let pythonPath = [pythonLibrary.path, dynamicLibrary.path, appModules.path, appModules.appendingPathComponent("site-packages").path]
             .joined(separator: ":")
 
         setenv("PYTHONHOME", pythonHome.path, 1)
@@ -55,17 +57,23 @@ final class EmbeddedPythonRuntime: ObservableObject {
         import sys
         assert sys.version_info[:2] == (3, 13), sys.version
         assert sys.platform == "ios", sys.platform
+        import yt_dlp
+        import yt_dlp.extractor
+        from yt_dlp.version import __version__
+        assert __version__ == "2026.12.12", __version__
+        extractors = list(yt_dlp.extractor.gen_extractors())
+        assert any(extractor.ie_key() == "Youtube" for extractor in extractors), "YouTube extractor is missing"
         """
 
         let result = smokeTest.withCString { PyRun_SimpleString($0) }
         guard result == 0 else {
             PyErr_Print()
-            statusMessage = "CPython started, but the Python 3.13 iOS smoke test failed. Check the build log/device console."
+            statusMessage = "CPython started, but the yt-dlp package or extractor smoke test failed. Check the device console."
             return
         }
 
         let version = String(cString: Py_GetVersion())
         isReady = true
-        statusMessage = "Embedded CPython is running: \(version). The iOS platform and Python version checks passed."
+        statusMessage = "Python ready: \(version). yt-dlp 2026.12.12 imported and the YouTube extractor is registered."
     }
 }

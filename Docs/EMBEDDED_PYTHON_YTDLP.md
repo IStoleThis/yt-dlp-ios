@@ -7,7 +7,7 @@ Keep the product UI, download library, file management, and playback in SwiftUI.
 ## Runtime baseline
 
 - CPython: BeeWare Python-Apple-support 3.13 line, pinned to release 3.13-b18.
-- yt-dlp: upstream Python package, pinned to a tested release and upgraded deliberately.
+- yt-dlp: upstream Python package, currently pinned to 2026.12.12 and upgraded deliberately.
 - EJS: matching yt-dlp-ejs package version required by the selected yt-dlp release.
 - JavaScript: must be an in-process iOS-compatible engine or a native adapter. Upstream's normal Deno/Node/QuickJS executable discovery assumes executable runtimes and subprocess behavior; simply bundling a qjs command-line binary is not a valid iOS solution.
 - Swift/Python boundary: a narrow wrapper that accepts URL/options and returns structured JSON events (metadata, formats, progress, completion, errors). Keep UI and persistence in Swift.
@@ -20,8 +20,8 @@ BeeWare's Python-Apple-support package provides a prebuilt XCFramework and helpe
 
 ## Implementation sequence
 
-1. **Runtime proof of concept (in progress):** download the pinned BeeWare 3.13-b18 iOS XCFramework during CI, link/embed it through XcodeGen, package the matching iOS standard library and extension frameworks into the app, initialize CPython once from Swift, and verify `sys.platform == 'ios'` plus the expected Python 3.13 version. CI archive validation comes first; physical-device confirmation is still required.
-2. **Package proof of concept:** package pure-Python yt-dlp and its matching EJS Python package into the app's Python path. Verify import yt_dlp, yt_dlp.version.__version__, and extractor discovery on-device.
+1. **Runtime proof of concept (complete on the user's physical iPhone):** download the pinned BeeWare 3.13-b18 iOS XCFramework during CI, link/embed it through XcodeGen, package the matching iOS standard library and extension frameworks into the app, initialize CPython once from Swift, and verify `sys.platform == 'ios'` plus the expected Python 3.13 version. CI archive validation comes first; physical-device confirmation is still required.
+2. **Package proof of concept (this change):** package the pure-Python upstream yt-dlp 2026.12.12 source into the app's Python path. On-device startup verifies the exact package version, imports yt_dlp, enumerates the extractor registry, and confirms the YouTube extractor is present. No extraction or download is routed through it yet.
 3. **JavaScript challenge runtime:** evaluate an in-process QuickJS/QuickJS-NG integration that can satisfy yt-dlp's EJS runtime interface without spawning a process. This is a separate gate; do not claim full YouTube support until EJS challenge tests pass.
 4. **Swift adapter:** route YouTube inspection and downloads through upstream yt-dlp, stream progress/errors to Swift, and keep downloaded files in the existing in-app Downloads library.
 5. **Remove the duplicate extractor:** only after parity tests pass, remove the hand-written Swift YouTube extraction and challenge-solver path.
@@ -30,7 +30,7 @@ BeeWare's Python-Apple-support package provides a prebuilt XCFramework and helpe
 
 - Do not bypass DRM, account restrictions, or access controls. Respect site restrictions and only download media the user is authorized to save.
 - Do not remove the existing SwiftUI library/player or direct-media URL downloader.
-- Do not merge the Python engine into main until the runtime builds, launches, and passes its smoke test on an actual iOS device.
+- The embedded CPython runtime has been confirmed ready on the user's physical iPhone. The yt-dlp package/import smoke test in this change still requires a successful build and on-device confirmation before the next integration stage.
 - Do not claim that adding CPython alone fixes YouTube bot checks. The EJS runtime and any required authentication/session flow must be verified separately.
 - Expect a larger IPA because the embedded interpreter, standard library, and packages ship inside the app.
 
