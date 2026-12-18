@@ -74,6 +74,6 @@ final class EmbeddedPythonRuntime: ObservableObject {
 
         let version = String(cString: Py_GetVersion())
         isReady = true
-        statusMessage = "Python ready: \(version). yt-dlp 2026.12.12 imported; \(extractors.count) extractors registered, including YouTube."
+        statusMessage = "Python ready: \(version). yt-dlp 2026.12.12 imported and the YouTube extractor is registered."
     }
 }
