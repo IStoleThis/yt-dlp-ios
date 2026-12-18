@@ -18,6 +18,16 @@
       "versions": [
         {
           "version": "0.2.0",
+          "buildVersion": "45",
+          "date": "2026-12-18T14:03:37Z",
+          "localizedDescription": "Automated release build. See the GitHub release notes for details.",
+          "downloadURL": "https://github.com/IStoleThis/yt-dlp-ios/releases/download/build-45/yt-dlp-ios-unsigned.ipa",
+          "size": 20004437,
+          "sha256": "08f58ae9fc5563a7135fbda37ce66cc1945996b4de798278f270dd4f8533ad25",
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.2.0",
           "buildVersion": "35",
           "date": "2026-12-17T14:04:10Z",
           "localizedDescription": "Automated release build. See the GitHub release notes for details.",
