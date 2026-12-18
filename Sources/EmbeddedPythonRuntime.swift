@@ -68,7 +68,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let result = smokeTest.withCString { PyRun_SimpleString($0) }
         guard result == 0 else {
             PyErr_Print()
-            statusMessage = "CPython started, but the Python 3.13 iOS smoke test failed. Check the build log/device console."
+            statusMessage = "CPython started, but the yt-dlp package or extractor smoke test failed. Check the device console."
             return
         }
 
