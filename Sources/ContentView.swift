@@ -5,6 +5,7 @@ import AVKit
 struct ContentView: View {
     @State private var urlText = ""
     @StateObject private var mediaManager = NativeMediaManager()
+    @StateObject private var pythonRuntime = EmbeddedPythonRuntime()
     @State private var showingMediaPlayer = false
 
     private var isValidURL: Bool {
@@ -27,6 +28,7 @@ struct ContentView: View {
                     downloadsLibrary
                     formatCard
                     engineNotice
+                    pythonRuntimeCard
                     footer
                 }
                 .padding(.horizontal, 22)
@@ -34,7 +36,10 @@ struct ContentView: View {
                 .padding(.bottom, 36)
             }
         }
-        .onAppear { mediaManager.refreshDownloads() }
+        .onAppear {
+            mediaManager.refreshDownloads()
+            pythonRuntime.startIfNeeded()
+        }
         .sheet(isPresented: $showingMediaPlayer, onDismiss: { mediaManager.pausePlayback() }) {
             NavigationStack {
                 VideoPlayer(player: mediaManager.playbackPlayer)
@@ -377,6 +382,33 @@ struct ContentView: View {
                     .foregroundStyle(message.hasPrefix("Saved") ? .green : .orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .padding(18)
+        .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+
+    private var pythonRuntimeCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: pythonRuntime.isReady ? "checkmark.circle.fill" : "shippingbox")
+                    .foregroundStyle(pythonRuntime.isReady ? .green : .cyan)
+                Text("Embedded Python runtime")
+                    .font(.headline)
+                Spacer()
+                Text(pythonRuntime.isReady ? "READY" : "SMOKE TEST")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(1)
+                    .foregroundStyle(pythonRuntime.isReady ? .green : .orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background((pythonRuntime.isReady ? Color.green : Color.orange).opacity(0.12), in: Capsule())
+            }
+            Text(pythonRuntime.statusMessage)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.62))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
         .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
