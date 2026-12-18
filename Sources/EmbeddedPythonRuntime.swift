@@ -23,8 +23,13 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let pythonLibrary = pythonHome.appendingPathComponent("lib/python3.13", isDirectory: true)
         let dynamicLibrary = pythonLibrary.appendingPathComponent("lib-dynload", isDirectory: true)
         let appModules = resources.appendingPathComponent("app", isDirectory: true)
+        // Py_Initialize() has no error return: if it cannot import `encodings`
+        // it prints a fatal error and exits the process, closing the app at
+        // launch. Check for it first so a broken build reports here instead.
+        let encodingsPackage = pythonLibrary.appendingPathComponent("encodings/__init__.py")
 
         guard FileManager.default.fileExists(atPath: pythonLibrary.path),
+              FileManager.default.fileExists(atPath: encodingsPackage.path),
               FileManager.default.fileExists(atPath: dynamicLibrary.path),
               FileManager.default.fileExists(atPath: appModules.path) else {
             statusMessage = "The embedded Python standard library or app module folder is missing from this build."
@@ -36,6 +41,8 @@ final class EmbeddedPythonRuntime: ObservableObject {
 
         setenv("PYTHONHOME", pythonHome.path, 1)
         setenv("PYTHONPATH", pythonPath, 1)
+        // The signed app bundle is read-only; don't try to write .pyc files into it.
+        setenv("PYTHONDONTWRITEBYTECODE", "1", 1)
 
         Py_Initialize()
 
