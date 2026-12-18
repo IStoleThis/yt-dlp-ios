@@ -48,6 +48,23 @@ jobs:
           cp -R "$FRAMEWORK" "$GITHUB_WORKSPACE/Python.xcframework"
           test -d "$GITHUB_WORKSPACE/Python.xcframework/ios-arm64"
 
+      - name: Package upstream yt-dlp Python module
+        env:
+          YTDLP_VERSION: 2026.12.12
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/yt-dlp-source.tar.gz"
+          SOURCE_DIR="$RUNNER_TEMP/yt-dlp-source"
+          mkdir -p "$SOURCE_DIR" "$GITHUB_WORKSPACE/app/site-packages"
+          curl --fail --location --retry 3 \\
+            "https://github.com/yt-dlp/yt-dlp/archive/refs/tags/$YTDLP_VERSION.tar.gz" \\
+            --output "$ARCHIVE"
+          tar -xzf "$ARCHIVE" --strip-components=1 -C "$SOURCE_DIR"
+          test -f "$SOURCE_DIR/yt_dlp/__init__.py"
+          cp -R "$SOURCE_DIR/yt_dlp" "$GITHUB_WORKSPACE/app/site-packages/yt_dlp"
+          test -f "$GITHUB_WORKSPACE/app/site-packages/yt_dlp/version.py"
+          echo "Packaged upstream yt-dlp $YTDLP_VERSION"
+
       - name: Generate Xcode project
         run: xcodegen generate
 
