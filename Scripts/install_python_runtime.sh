@@ -91,9 +91,10 @@ cp -R "$TEMP_PACKAGES/jsi-source/yt_dlp_plugins" "$SITE_PACKAGES/yt_dlp_plugins"
 
 EJS_VERSION="0.9.0"
 EJS_WHEEL_SHA256="26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b"
-python3 -m pip download --disable-pip-version-check --no-deps --only-binary=:all: \
-  --dest "$TEMP_PACKAGES" "yt-dlp-ejs==$EJS_VERSION"
 EJS_WHEEL="$TEMP_PACKAGES/yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl"
+curl --fail --location --retry 3 \
+  "https://github.com/yt-dlp/ejs/releases/download/$EJS_VERSION/yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl" \
+  --output "$EJS_WHEEL"
 echo "$EJS_WHEEL_SHA256  $EJS_WHEEL" | shasum -a 256 -c
 python3 -m zipfile -e "$EJS_WHEEL" "$SITE_PACKAGES"
 test -f "$SITE_PACKAGES/yt_dlp_ejs/yt/solver/__init__.py"
