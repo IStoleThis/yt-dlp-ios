@@ -30,14 +30,7 @@ PYTHON_VERSION_DIR="$PYTHON_INSTALL_BASE/$PYTHON_VERSION"
 
 # BeeWare's XCframework splits the standard library in two, and the app needs
 # both halves merged into python/lib (this mirrors install_stdlib in
-# Python.xcframework/build/utils.sh):
-#   Python.xcframework/lib/python3.13   pure-Python modules shared by every
-#                                       slice (encodings, os, json, ...)
-#   <slice>/lib-<arch>/python3.13       only _sysconfigdata and lib-dynload
-# Without the shared half, Py_Initialize() cannot import `encodings`, prints
-# "Fatal Python error" and exits the process, so the app closes at launch.
-# <slice>/lib holds nothing but a libpython3.13.dylib symlink to the framework
-# binary; it must not be copied into the app bundle.
+# Python.xcframework/build/utils.sh).
 PYTHON_SHARED_LIB="$PYTHON_XCFRAMEWORK/lib"
 if [ ! -f "$PYTHON_SHARED_LIB/$PYTHON_VERSION/encodings/__init__.py" ]; then
   echo "error: The shared Python standard library is missing from $PYTHON_SHARED_LIB/$PYTHON_VERSION"
@@ -67,7 +60,6 @@ mkdir -p "$PYTHON_INSTALL_BASE"
 rsync -au --delete --exclude 'libpython*.dylib' "$PYTHON_SHARED_LIB/" "$PYTHON_INSTALL_BASE/"
 rsync -au --exclude 'libpython*.dylib' "$PYTHON_ARCH_LIB/" "$PYTHON_INSTALL_BASE/"
 
-# Fail the build here rather than on the device.
 for landmark in os.py encodings/__init__.py lib-dynload; do
   if [ ! -e "$PYTHON_VERSION_DIR/$landmark" ]; then
     echo "error: $PYTHON_VERSION_DIR/$landmark is missing after installing the standard library"
@@ -79,6 +71,33 @@ PYTHON_DYNLIB_DIR="$PYTHON_VERSION_DIR/lib-dynload"
 
 mkdir -p "$APP_BUNDLE/app"
 rsync -au --delete "$PROJECT_DIR/app/" "$APP_BUNDLE/app/"
+
+# Package the iOS-native JavaScript challenge provider and the exact EJS
+# companion version required by the pinned upstream yt-dlp release.
+SITE_PACKAGES="$APP_BUNDLE/app/site-packages"
+mkdir -p "$SITE_PACKAGES"
+TEMP_PACKAGES="$(mktemp -d "${TMPDIR:-/tmp}/yt-dlp-ios-packages.XXXXXX")"
+trap 'rm -rf "$TEMP_PACKAGES"' EXIT
+
+JSI_VERSION="0.1.1"
+JSI_ARCHIVE="$TEMP_PACKAGES/yt-dlp-apple-webkit-jsi.tar.gz"
+curl --fail --location --retry 3 \
+  "https://github.com/grqz/yt-dlp-apple-webkit-jsi/archive/refs/tags/v$JSI_VERSION.tar.gz" \
+  --output "$JSI_ARCHIVE"
+mkdir -p "$TEMP_PACKAGES/jsi-source"
+tar -xzf "$JSI_ARCHIVE" --strip-components=1 -C "$TEMP_PACKAGES/jsi-source"
+test -f "$TEMP_PACKAGES/jsi-source/yt_dlp_plugins/extractor/ytjsc.py"
+cp -R "$TEMP_PACKAGES/jsi-source/yt_dlp_plugins" "$SITE_PACKAGES/yt_dlp_plugins"
+
+EJS_VERSION="0.9.0"
+EJS_WHEEL_SHA256="26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b"
+EJS_WHEEL="$TEMP_PACKAGES/yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl"
+curl --fail --location --retry 3 \
+  "https://github.com/yt-dlp/ejs/releases/download/$EJS_VERSION/yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl" \
+  --output "$EJS_WHEEL"
+echo "$EJS_WHEEL_SHA256  $EJS_WHEEL" | shasum -a 256 -c
+python3 -m zipfile -e "$EJS_WHEEL" "$SITE_PACKAGES"
+test -f "$SITE_PACKAGES/yt_dlp_ejs/yt/solver/__init__.py"
 
 cat > "$APP_BUNDLE/dylib-Info-template.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -127,4 +146,5 @@ done < <(find "$PYTHON_DYNLIB_DIR" -name '*.so' -print)
 
 rm -f "$APP_BUNDLE/dylib-Info-template.plist"
 echo "Embedded Python standard library installed from $PYTHON_SHARED_LIB and $PYTHON_ARCH_LIB"
+echo "Packaged yt-dlp-apple-webkit-jsi $JSI_VERSION and yt-dlp-ejs $EJS_VERSION."
 echo "Python extension modules packaged as individual iOS frameworks."
