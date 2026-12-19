@@ -8,6 +8,7 @@ struct ContentView: View {
     @StateObject private var pythonRuntime = EmbeddedPythonRuntime()
     @State private var showingMediaPlayer = false
     @State private var showingSpotifySettings = false
+    @State private var showingSpotifySearch = false
 
     private var isValidURL: Bool {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -24,6 +25,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     header
                     intro
+                    spotifySearchCard
                     urlCard
                     inspectionCard
                     downloadsLibrary
@@ -43,6 +45,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingSpotifySettings) {
             SpotifySettingsView()
+        }
+        .sheet(isPresented: $showingSpotifySearch) {
+            SpotifySearchView()
         }
         .sheet(isPresented: $showingMediaPlayer, onDismiss: { mediaManager.pausePlayback() }) {
             NavigationStack {
@@ -100,6 +105,32 @@ struct ContentView: View {
                 .foregroundStyle(.white.opacity(0.58))
         }
         .padding(.top, 12)
+    }
+
+    private var spotifySearchCard: some View {
+        Button { showingSpotifySearch = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "music.note.list")
+                    .font(.title2)
+                    .foregroundStyle(.black)
+                    .frame(width: 42, height: 42)
+                    .background(Color.green, in: RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Search Spotify")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text("Find songs by title and artist")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.58))
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.green)
+            }
+            .padding(15)
+            .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.green.opacity(0.2), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private var urlCard: some View {
