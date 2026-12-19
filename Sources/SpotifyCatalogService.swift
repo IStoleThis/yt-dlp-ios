@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import AuthenticationServices
 import CryptoKit
 import Security
@@ -64,9 +65,9 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         }
 
         do {
-            let verifier = Self.base64URL(Self.randomBytes(count: 32))
+            let verifier = Self.base64URL(try Self.randomBytes(count: 32))
             let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
-            let state = Self.base64URL(Self.randomBytes(count: 24))
+            let state = Self.base64URL(try Self.randomBytes(count: 24))
             codeVerifier = verifier
             expectedState = state
 
