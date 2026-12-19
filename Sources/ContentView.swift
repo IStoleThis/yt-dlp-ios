@@ -7,6 +7,8 @@ struct ContentView: View {
     @StateObject private var mediaManager = NativeMediaManager()
     @StateObject private var pythonRuntime = EmbeddedPythonRuntime()
     @State private var showingMediaPlayer = false
+    @State private var isRunningWebKitTest = false
+    @State private var webKitTestStatus: String?
 
     private var isValidURL: Bool {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -29,6 +31,7 @@ struct ContentView: View {
                     formatCard
                     engineNotice
                     pythonRuntimeCard
+                    webKitTestCard
                     footer
                 }
                 .padding(.horizontal, 22)
@@ -413,6 +416,103 @@ struct ContentView: View {
         .padding(18)
         .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    private var webKitTestCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: webKitTestStatus?.hasPrefix("PASS") == true ? "checkmark.circle.fill" : "curlybraces")
+                    .foregroundStyle(webKitTestStatus?.hasPrefix("PASS") == true ? .green : .cyan)
+                Text("WebKit runtime diagnostic")
+                    .font(.headline)
+                Spacer()
+                Text(webKitTestStatus?.hasPrefix("PASS") == true ? "PASSED" : "TEST")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(1)
+                    .foregroundStyle(webKitTestStatus?.hasPrefix("PASS") == true ? .green : .cyan)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background((webKitTestStatus?.hasPrefix("PASS") == true ? Color.green : Color.cyan).opacity(0.12), in: Capsule())
+            }
+            Text("Checks that the iOS WebKit engine can execute JavaScript and return a result. This is a prerequisite diagnostic, not yet proof that yt-dlp's YouTube EJS challenge is solved.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.58))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                Task { await runWebKitDiagnostic() }
+            } label: {
+                HStack {
+                    if isRunningWebKitTest {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: "play.fill")
+                    }
+                    Text(isRunningWebKitTest ? "Testing WebKit…" : "Run WebKit test")
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.black)
+                .padding(13)
+                .background(Color.cyan, in: RoundedRectangle(cornerRadius: 11))
+            }
+            .buttonStyle(.plain)
+            .disabled(isRunningWebKitTest || !pythonRuntime.isReady)
+
+            if let webKitTestStatus {
+                Text(webKitTestStatus)
+                    .font(.caption)
+                    .foregroundStyle(webKitTestStatus.hasPrefix("PASS") ? .green : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(18)
+        .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    @MainActor
+    private func runWebKitDiagnostic() async {
+        guard !isRunningWebKitTest else { return }
+        isRunningWebKitTest = true
+        webKitTestStatus = nil
+        defer { isRunningWebKitTest = false }
+
+        do {
+            let runtime = YouTubeJavaScriptRuntime()
+            let result = try await runtime.execute("""
+            (() => {
+              const values = [1, 2, 3, 4, 5];
+              const squares = values.map(value => value * value);
+              return JSON.stringify({
+                engine: 'Apple WebKit',
+                count: values.length,
+                sumOfSquares: squares.reduce((sum, value) => sum + value, 0)
+              });
+            })();
+            """)
+            guard let json = result.value as? String,
+                  let data = json.data(using: .utf8),
+                  let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  payload["engine"] as? String == "Apple WebKit",
+                  payload["count"] as? Int == 5,
+                  payload["sumOfSquares"] as? Int == 55 else {
+                throw WebKitDiagnosticError.unexpectedResult
+            }
+            webKitTestStatus = "PASS — WebKit executed JavaScript and returned the expected result (sum of squares: 55). This does not yet verify the yt-dlp EJS provider."
+        } catch {
+            webKitTestStatus = "FAIL — WebKit diagnostic: \(error.localizedDescription)"
+        }
+    }
+
+    private enum WebKitDiagnosticError: LocalizedError {
+        case unexpectedResult
+
+        var errorDescription: String? {
+            "The JavaScript engine returned an unexpected result."
+        }
     }
 
     private var footer: some View {
