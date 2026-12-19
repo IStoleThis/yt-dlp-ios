@@ -26,7 +26,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let sitePackages = appModules.appendingPathComponent("site-packages", isDirectory: true)
         let ytDlpModules = sitePackages.appendingPathComponent("yt_dlp", isDirectory: true)
         let webkitPluginModules = sitePackages.appendingPathComponent("yt_dlp_plugins/extractor/ytjsc.py")
-        let ejsModules = sitePackages.appendingPathComponent("yt_dlp_ejs/yt/solver.py")
+        let ejsModules = sitePackages.appendingPathComponent("yt_dlp_ejs/yt/solver/__init__.py")
         let encodingsPackage = pythonLibrary.appendingPathComponent("encodings/__init__.py")
 
         guard FileManager.default.fileExists(atPath: pythonLibrary.path),
