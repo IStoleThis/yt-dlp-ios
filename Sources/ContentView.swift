@@ -7,6 +7,7 @@ struct ContentView: View {
     @StateObject private var mediaManager = NativeMediaManager()
     @StateObject private var pythonRuntime = EmbeddedPythonRuntime()
     @State private var showingMediaPlayer = false
+    @State private var showingSpotifySettings = false
 
     private var isValidURL: Bool {
         guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -40,6 +41,9 @@ struct ContentView: View {
             mediaManager.refreshDownloads()
             pythonRuntime.startIfNeeded()
         }
+        .sheet(isPresented: $showingSpotifySettings) {
+            SpotifySettingsView()
+        }
         .sheet(isPresented: $showingMediaPlayer, onDismiss: { mediaManager.pausePlayback() }) {
             NavigationStack {
                 VideoPlayer(player: mediaManager.playbackPlayer)
@@ -70,6 +74,13 @@ struct ContentView: View {
                 Text("NATIVE MEDIA DOWNLOADER").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(2).foregroundStyle(.secondary)
             }
             Spacer()
+            Button { showingSpotifySettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.title3)
+                    .foregroundStyle(.cyan)
+                    .padding(8)
+            }
+            .accessibilityLabel("Spotify settings")
             Text("iOS")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10).padding(.vertical, 6)
