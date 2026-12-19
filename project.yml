@@ -15,6 +15,7 @@ targets:
     sources:
       - path: Sources
     info:
+      path: Sources/Info.plist
       properties:
         CFBundleURLTypes:
           - CFBundleURLName: com.istolethis.ytdlpios.spotify
