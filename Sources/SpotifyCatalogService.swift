@@ -120,6 +120,16 @@ private struct SpotifyPlaylistsResponse: Decodable {
     let items: [SpotifyPlaylist]
 }
 
+private struct SpotifyPlaylistItemsResponse: Decodable {
+    struct Entry: Decodable {
+        let item: SpotifyTrack?
+        let track: SpotifyTrack?
+        var resolvedTrack: SpotifyTrack? { item ?? track }
+    }
+    let items: [Entry]
+    let next: URL?
+}
+
 @MainActor
 final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     @Published private(set) var isConnected = false
@@ -128,6 +138,8 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
     @Published private(set) var tracks: [SpotifyTrack] = []
     @Published private(set) var savedTracks: [SpotifyTrack] = []
     @Published private(set) var playlists: [SpotifyPlaylist] = []
+    @Published private(set) var playlistTracks: [SpotifyTrack] = []
+    @Published private(set) var isLoadingPlaylist = false
     @Published private(set) var isLoadingLibrary = false
     @Published var errorMessage: String?
 
@@ -334,10 +346,42 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         }
     }
 
+    func loadPlaylistTracks(_ playlist: SpotifyPlaylist, clientID: String) async {
+        isLoadingPlaylist = true
+        playlistTracks = []
+        defer { isLoadingPlaylist = false }
+        do {
+            if accessToken == nil || tokenExpiry <= Date() {
+                try await refreshAccessToken(clientID: clientID)
+                isConnected = true
+            }
+            guard let token = accessToken else { throw SpotifyError.sessionExpired }
+
+            var nextURL = URL(string: "https://api.spotify.com/v1/playlists/\\(playlist.id)/items?limit=50")
+            var loaded: [SpotifyTrack] = []
+            var pageCount = 0
+            while let url = nextURL, pageCount < 20 {
+                let data = try await fetchSpotifyData(url: url, token: token)
+                let page = try JSONDecoder().decode(SpotifyPlaylistItemsResponse.self, from: data)
+                loaded.append(contentsOf: page.items.compactMap(\\.resolvedTrack))
+                nextURL = page.next
+                pageCount += 1
+            }
+            playlistTracks = loaded
+            errorMessage = nil
+        } catch {
+            errorMessage = "Couldn't load playlist songs: \\(error.localizedDescription)"
+        }
+    }
+
     private func fetchSpotifyData(path: String, token: String) async throws -> Data {
         guard let url = URL(string: "https://api.spotify.com/v1" + path) else {
             throw SpotifyError.searchFailed
         }
+        return try await fetchSpotifyData(url: url, token: token)
+    }
+
+    private func fetchSpotifyData(url: URL, token: String) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -411,6 +455,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         tracks = []
         savedTracks = []
         playlists = []
+        playlistTracks = []
         isConnected = false
         do { try SpotifySessionStore.delete() }
         catch { errorMessage = "Unable to remove the saved Spotify session from Keychain." }
