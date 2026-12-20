@@ -31,7 +31,9 @@ def _normalise(value: str) -> str:
 def _score(track: dict[str, Any], result: dict[str, Any]) -> float:
     wanted_title = _normalise(str(track.get("title", "")))
     wanted_artists = [_normalise(a) for a in track.get("artists", [])]
-    candidate_title = _normalise(str(result.get("title") or ""))
+    raw_candidate_title = str(result.get("title") or "")
+    candidate_title = _normalise(raw_candidate_title)
+    candidate_title_all_words = re.sub(r"[^a-z0-9]+", " ", raw_candidate_title.casefold())
     candidate_artist = _normalise(
         str(result.get("channel") or result.get("uploader") or "")
     )
@@ -54,7 +56,7 @@ def _score(track: dict[str, Any], result: dict[str, Any]) -> float:
     score = title_score * 0.62 + artist_score * 0.28 + duration_score * 0.10
     original_title = _normalise(str(track.get("title", "")))
     for word in _FORBIDDEN:
-        if word in candidate_title and word not in original_title:
+        if re.search(r"\\b" + re.escape(word) + r"\\b", candidate_title_all_words) and word not in original_title:
             score -= 0.18
     return max(0.0, min(1.0, score))
 
@@ -125,7 +127,7 @@ def download_spotify_track(
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "format": "worstaudio/bestaudio",
+        "format": "worstaudio[ext=m4a]/bestaudio[ext=m4a]",
         "outtmpl": output_template,
         "progress_hooks": [progress_hook],
         "overwrites": False,
