@@ -349,7 +349,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             .replacingOccurrences(of: "=", with: "")
     }
 
-    private enum SpotifyError: Error {
+    fileprivate enum SpotifyError: Error {
         case invalidAuthorizationURL
         case randomGenerationFailed
         case tokenExchangeFailed
