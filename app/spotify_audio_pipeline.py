@@ -56,7 +56,7 @@ def _score(track: dict[str, Any], result: dict[str, Any]) -> float:
     score = title_score * 0.62 + artist_score * 0.28 + duration_score * 0.10
     original_title = _normalise(str(track.get("title", "")))
     for word in _FORBIDDEN:
-        if re.search(r"\\b" + re.escape(word) + r"\\b", candidate_title_all_words) and word not in original_title:
+        if re.search(r"\b" + re.escape(word) + r"\b", candidate_title_all_words) and word not in original_title:
             score -= 0.18
     return max(0.0, min(1.0, score))
 
