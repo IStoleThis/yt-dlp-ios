@@ -1,3 +1,8 @@
+import Foundation
+import Combine
+import Darwin
+import Python
+
 private enum EmbeddedPythonDownloadError: LocalizedError, Sendable {
     case runtimeNotReady
     case pythonExecutionFailed
@@ -18,10 +23,6 @@ private enum EmbeddedPythonDownloadError: LocalizedError, Sendable {
     }
 }
 
-import Foundation
-import Combine
-import Darwin
-import Python
 
 @MainActor
 final class EmbeddedPythonRuntime: ObservableObject {
