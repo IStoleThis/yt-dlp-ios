@@ -139,7 +139,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let worker = Task.detached(priority: .userInitiated) {
             let script = """
             import base64, json, pathlib, traceback
-            from app.spotify_audio_pipeline import download_spotify_track
+            from spotify_audio_pipeline import download_spotify_track
             payload = json.loads(base64.b64decode("\(payloadBase64)").decode("utf-8"))
             status_path = "\(statusPath)"
             try:
