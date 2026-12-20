@@ -1,3 +1,23 @@
+private enum EmbeddedPythonDownloadError: LocalizedError, Sendable {
+    case runtimeNotReady
+    case pythonExecutionFailed
+    case downloadFailed(String)
+    case missingOutput
+
+    var errorDescription: String? {
+        switch self {
+        case .runtimeNotReady:
+            return "The embedded yt-dlp runtime is not ready yet."
+        case .pythonExecutionFailed:
+            return "The embedded audio downloader could not start."
+        case .downloadFailed(let message):
+            return message
+        case .missingOutput:
+            return "The audio download did not produce a file."
+        }
+    }
+}
+
 import Foundation
 import Combine
 import Darwin
