@@ -27,8 +27,26 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Cache XcodeGen
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/Cellar/xcodegen
+            /usr/local/opt/xcodegen
+          key: xcodegen-macos-15-intel-v1
+
+      - name: Install XcodeGen if needed
+        run: |
+          set -euo pipefail
+          if command -v xcodegen >/dev/null 2>&1; then
+            echo "XcodeGen already available: $(xcodegen --version)"
+          elif [ -x /usr/local/opt/xcodegen/bin/xcodegen ]; then
+            echo "Linking cached XcodeGen"
+            brew link xcodegen
+          else
+            echo "Installing XcodeGen"
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
 
       - name: Download BeeWare iOS Python framework
         run: |
