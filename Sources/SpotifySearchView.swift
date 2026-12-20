@@ -8,6 +8,7 @@ struct SpotifySearchView: View {
     @State private var clientID = ""
     @State private var query = ""
     @State private var selectedTrack: SpotifyTrack?
+    @State private var selectedPlaylist: SpotifyPlaylist?
     @State private var showingSearch = false
 
     var body: some View {
@@ -41,6 +42,9 @@ struct SpotifySearchView: View {
             .padding(18)
             .navigationTitle("Spotify")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $selectedPlaylist) { playlist in
+                playlistDetail(playlist)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { dismiss() }
@@ -143,14 +147,15 @@ struct SpotifySearchView: View {
                             emptyRow("No playlists returned by Spotify.")
                         } else {
                             ForEach(service.playlists) { playlist in
-                                if let url = playlist.spotifyURL {
-                                    Link(destination: url) {
-                                        playlistRow(playlist)
+                                Button {
+                                    selectedPlaylist = playlist
+                                    Task {
+                                        await service.loadPlaylistTracks(playlist, clientID: clientID)
                                     }
-                                    .buttonStyle(.plain)
-                                } else {
+                                } label: {
                                     playlistRow(playlist)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
 
@@ -179,6 +184,54 @@ struct SpotifySearchView: View {
         .task {
             if service.isConnected && service.savedTracks.isEmpty && service.playlists.isEmpty {
                 await service.loadLibrary(clientID: clientID)
+            }
+        }
+    }
+
+    private func playlistDetail(_ playlist: SpotifyPlaylist) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                artwork(playlist.artworkURL)
+                    .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(playlist.name)
+                        .font(.headline)
+                    Text("\\(playlist.tracks?.total ?? service.playlistTracks.count) songs")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if service.isLoadingPlaylist {
+                Spacer()
+                ProgressView("Loading playlist…")
+                    .frame(maxWidth: .infinity)
+                Spacer()
+            } else if service.playlistTracks.isEmpty {
+                emptyRow("This playlist has no playable tracks, or Spotify didn't return any items.")
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(Array(service.playlistTracks.enumerated()), id: \\.element.id) { index, track in
+                            HStack(spacing: 8) {
+                                Text("\\(index + 1)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 22, alignment: .trailing)
+                                trackRow(track)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .navigationTitle(playlist.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if service.playlistTracks.isEmpty && !service.isLoadingPlaylist {
+                await service.loadPlaylistTracks(playlist, clientID: clientID)
             }
         }
     }
