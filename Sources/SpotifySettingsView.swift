@@ -52,6 +52,15 @@ enum SpotifyCredentialStore {
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw StoreError.status(status)
         }
+        let sessionQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.istolethis.ytdlpios.spotify.session",
+            kSecAttrAccount as String: "refresh-token"
+        ]
+        let sessionStatus = SecItemDelete(sessionQuery as CFDictionary)
+        guard sessionStatus == errSecSuccess || sessionStatus == errSecItemNotFound else {
+            throw StoreError.status(sessionStatus)
+        }
     }
 
     enum StoreError: Error { case status(OSStatus) }
