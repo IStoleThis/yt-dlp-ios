@@ -96,7 +96,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         outputDirectory: URL,
         progress: @escaping @MainActor (String) -> Void
     ) async throws -> URL {
-        guard isReady else { throw PythonDownloadError.runtimeNotReady }
+        guard isReady else { throw EmbeddedEmbeddedPythonDownloadError.runtimeNotReady }
 
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
@@ -120,6 +120,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
             import base64, json, pathlib, traceback
             from app.spotify_audio_pipeline import download_spotify_track
             payload = json.loads(base64.b64decode("\(payloadBase64)").decode("utf-8"))
+            status_path = "\(statusPath)"
             try:
                 result = download_spotify_track(payload, "\(outputPath)", "\(statusPath)")
                 pathlib.Path("\(resultPath)").write_text(json.dumps(result), encoding="utf-8")
@@ -135,16 +136,19 @@ final class EmbeddedPythonRuntime: ObservableObject {
             let code = script.withCString { PyRun_SimpleString($0) }
             guard code == 0 else {
                 PyErr_Print()
-                throw PythonDownloadError.pythonExecutionFailed
+                throw EmbeddedPythonDownloadError.pythonExecutionFailed
             }
 
             let data = try Data(contentsOf: resultURL)
-            let result = try JSONDecoder().decode(PythonDownloadResult.self, from: data)
-            if let error = result.error {
-                throw PythonDownloadError.downloadFailed(error)
+            guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw EmbeddedPythonDownloadError.missingOutput
             }
-            guard let path = result.path, fileManager.fileExists(atPath: path) else {
-                throw PythonDownloadError.missingOutput
+            if let error = result["error"] as? String {
+                throw EmbeddedPythonDownloadError.downloadFailed(error)
+            }
+            guard let path = result["path"] as? String,
+                  FileManager.default.fileExists(atPath: path) else {
+                throw EmbeddedPythonDownloadError.missingOutput
             }
             return URL(fileURLWithPath: path)
         }
@@ -156,46 +160,17 @@ final class EmbeddedPythonRuntime: ObservableObject {
 
         while !worker.isCancelled {
             if let data = try? Data(contentsOf: statusURL),
-               let status = try? JSONDecoder().decode(PythonDownloadStatus.self, from: data),
-               let message = status.status {
+               let status = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let message = status["status"] as? String {
                 await progress(message)
+                if message == "Download complete." || message.hasPrefix("Failed:") {
+                    break
+                }
             }
-            if worker.isCancelled { break }
             try? await Task.sleep(for: .milliseconds(450))
-            if worker.isCancelled { break }
-            if worker.isCompleted { break }
         }
 
         return try await worker.value
-    }
-
-    private struct PythonDownloadResult: Decodable {
-        let path: String?
-        let error: String?
-    }
-
-    private struct PythonDownloadStatus: Decodable {
-        let status: String?
-    }
-
-    private enum PythonDownloadError: LocalizedError {
-        case runtimeNotReady
-        case pythonExecutionFailed
-        case downloadFailed(String)
-        case missingOutput
-
-        var errorDescription: String? {
-            switch self {
-            case .runtimeNotReady:
-                return "The embedded yt-dlp runtime is not ready yet."
-            case .pythonExecutionFailed:
-                return "The embedded audio downloader could not start."
-            case .downloadFailed(let message):
-                return message
-            case .missingOutput:
-                return "The audio download did not produce a file."
-            }
-        }
     }
 
 }
