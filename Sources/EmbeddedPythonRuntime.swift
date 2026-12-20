@@ -96,7 +96,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
         outputDirectory: URL,
         progress: @escaping @MainActor (String) -> Void
     ) async throws -> URL {
-        guard isReady else { throw EmbeddedEmbeddedPythonDownloadError.runtimeNotReady }
+        guard isReady else { throw EmbeddedPythonDownloadError.runtimeNotReady }
 
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
@@ -129,6 +129,9 @@ final class EmbeddedPythonRuntime: ObservableObject {
                     json.dumps({"error": str(exc), "traceback": traceback.format_exc()}),
                     encoding="utf-8"
                 )
+                pathlib.Path(status_path).write_text(
+                    json.dumps({"status": "Failed: " + str(exc)}), encoding="utf-8"
+                )
             """
 
             let gil = PyGILState_Ensure()
@@ -136,6 +139,8 @@ final class EmbeddedPythonRuntime: ObservableObject {
             let code = script.withCString { PyRun_SimpleString($0) }
             guard code == 0 else {
                 PyErr_Print()
+                try? Data("{\"status\":\"Failed: embedded Python execution error\"}".utf8)
+                    .write(to: statusURL, options: .atomic)
                 throw EmbeddedPythonDownloadError.pythonExecutionFailed
             }
 
@@ -158,7 +163,7 @@ final class EmbeddedPythonRuntime: ObservableObject {
             try? fileManager.removeItem(at: statusURL)
         }
 
-        while !worker.isCancelled {
+        while true {
             if let data = try? Data(contentsOf: statusURL),
                let status = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let message = status["status"] as? String {
