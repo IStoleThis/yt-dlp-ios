@@ -47,7 +47,7 @@ struct ContentView: View {
             SpotifySettingsView()
         }
         .sheet(isPresented: $showingSpotifySearch) {
-            SpotifySearchView()
+            SpotifySearchView(mediaManager: mediaManager, pythonRuntime: pythonRuntime)
         }
         .sheet(isPresented: $showingMediaPlayer, onDismiss: { mediaManager.pausePlayback() }) {
             NavigationStack {
