@@ -301,12 +301,12 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
                 URLQueryItem(name: "limit", value: "8")
             ]
             var request = URLRequest(url: components.url!)
-            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             var (data, response) = try await URLSession.shared.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode == 401 {
                 try await refreshAccessToken(clientID: clientID)
                 guard let renewedToken = accessToken else { throw SpotifyError.sessionExpired }
-                request.setValue("Bearer \\(renewedToken)", forHTTPHeaderField: "Authorization")
+                request.setValue("Bearer \(renewedToken)", forHTTPHeaderField: "Authorization")
                 (data, response) = try await URLSession.shared.data(for: request)
             }
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
