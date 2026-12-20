@@ -253,7 +253,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
     }
 
     private func refreshAccessToken(clientID: String) async throws {
-        guard let refreshToken else { throw SpotifyError.sessionExpired }
+        guard let currentRefreshToken = refreshToken else { throw SpotifyError.sessionExpired }
         var request = URLRequest(url: URL(string: "https://accounts.spotify.com/api/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -261,7 +261,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         body.queryItems = [
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "grant_type", value: "refresh_token"),
-            URLQueryItem(name: "refresh_token", value: refreshToken)
+            URLQueryItem(name: "refresh_token", value: currentRefreshToken)
         ]
         request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -273,7 +273,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         tokenExpiry = Date().addingTimeInterval(TimeInterval(max(60, token.expires_in - 60)))
         if let rotatedToken = token.refresh_token {
             try SpotifySessionStore.save(refreshToken: rotatedToken)
-            refreshToken = rotatedToken
+            self.refreshToken = rotatedToken
         }
     }
 
