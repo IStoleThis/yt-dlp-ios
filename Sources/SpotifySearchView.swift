@@ -3,6 +3,8 @@ import SwiftUI
 struct SpotifySearchView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var service = SpotifyCatalogService()
+    @ObservedObject var mediaManager: NativeMediaManager
+    @ObservedObject var pythonRuntime: EmbeddedPythonRuntime
     @State private var clientID = ""
     @State private var query = ""
     @State private var selectedTrack: SpotifyTrack?
@@ -70,8 +72,27 @@ struct SpotifySearchView: View {
                         Text(selectedTrack.name).font(.headline)
                         Text(selectedTrack.artistLine + " • " + selectedTrack.album.name)
                             .font(.caption).foregroundStyle(.secondary)
-                        Text("Track selected. Audio-source matching and automatic downloading are the next integration stage.")
+                        Text("Finding the closest audio match, then downloading the lowest available audio quality into your in-app Library.")
                             .font(.caption).foregroundStyle(.secondary)
+                        if mediaManager.isDownloading {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.green)
+                                Text(mediaManager.statusMessage ?? "Preparing download…")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.green)
+                            }
+                        } else if let message = mediaManager.statusMessage,
+                                  message.hasPrefix("Saved to Library") || message.hasPrefix("Spotify audio download failed:") {
+                            Text(message)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(message.hasPrefix("Saved") ? .green : .orange)
+                            if message.hasPrefix("Spotify audio download failed:") {
+                                Button("Retry audio download") {
+                                    Task { await mediaManager.downloadSpotifyTrack(selectedTrack, runtime: pythonRuntime) }
+                                }
+                                .font(.caption.weight(.semibold))
+                            }
+                        }
                         if let url = selectedTrack.spotifyURL {
                             Link("Open in Spotify", destination: url).font(.caption.weight(.semibold))
                         }
@@ -87,6 +108,7 @@ struct SpotifySearchView: View {
                             ForEach(service.tracks) { track in
                                 Button {
                                     selectedTrack = track
+                                    Task { await mediaManager.downloadSpotifyTrack(track, runtime: pythonRuntime) }
                                 } label: {
                                     HStack(spacing: 11) {
                                         if let artwork = track.artworkURL {
@@ -116,6 +138,7 @@ struct SpotifySearchView: View {
                                     .background(selectedTrack?.id == track.id ? Color.green.opacity(0.09) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(mediaManager.isDownloading || !pythonRuntime.isReady)
                             }
                         }
                     }
