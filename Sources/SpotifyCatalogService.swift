@@ -330,7 +330,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             playlists = try JSONDecoder().decode(SpotifyPlaylistsResponse.self, from: playlistsData).items
             errorMessage = nil
         } catch {
-            errorMessage = "Couldn't load your Spotify Library. Reconnect Spotify to grant Library access."
+            errorMessage = "Spotify Library failed: \(error.localizedDescription)"
         }
     }
 
@@ -339,13 +339,20 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             throw SpotifyError.searchFailed
         }
         var request = URLRequest(url: url)
-        request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SpotifyError.searchFailed }
-        if http.statusCode == 401 {
-            throw SpotifyError.sessionExpired
+        guard (200...299).contains(http.statusCode) else {
+            let responseText = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? "No response body"
+            let detail = String(responseText.prefix(300))
+            throw NSError(
+                domain: "Spotify Library API",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey:
+                    "\(path) returned HTTP \(http.statusCode): \(detail)"]
+            )
         }
-        guard (200...299).contains(http.statusCode) else { throw SpotifyError.searchFailed }
         return data
     }
 
