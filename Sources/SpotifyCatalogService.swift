@@ -357,20 +357,20 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             }
             guard let token = accessToken else { throw SpotifyError.sessionExpired }
 
-            var nextURL = URL(string: "https://api.spotify.com/v1/playlists/\\(playlist.id)/items?limit=50")
+            var nextURL = URL(string: "https://api.spotify.com/v1/playlists/\(playlist.id)/items?limit=50")
             var loaded: [SpotifyTrack] = []
             var pageCount = 0
             while let url = nextURL, pageCount < 20 {
                 let data = try await fetchSpotifyData(url: url, token: token)
                 let page = try JSONDecoder().decode(SpotifyPlaylistItemsResponse.self, from: data)
-                loaded.append(contentsOf: page.items.compactMap(\\.resolvedTrack))
+                loaded.append(contentsOf: page.items.compactMap(\.resolvedTrack))
                 nextURL = page.next
                 pageCount += 1
             }
             playlistTracks = loaded
             errorMessage = nil
         } catch {
-            errorMessage = "Couldn't load playlist songs: \\(error.localizedDescription)"
+            errorMessage = "Couldn't load playlist songs: \(error.localizedDescription)"
         }
     }
 
