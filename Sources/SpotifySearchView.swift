@@ -196,7 +196,7 @@ struct SpotifySearchView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(playlist.name)
                         .font(.headline)
-                    Text("\\(playlist.tracks?.total ?? service.playlistTracks.count) songs")
+                    Text("\(playlist.tracks?.total ?? service.playlistTracks.count) songs")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -213,14 +213,8 @@ struct SpotifySearchView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        ForEach(Array(service.playlistTracks.enumerated()), id: \\.element.id) { index, track in
-                            HStack(spacing: 8) {
-                                Text("\\(index + 1)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 22, alignment: .trailing)
-                                trackRow(track)
-                            }
+                        ForEach(service.playlistTracks) { track in
+                            trackRow(track)
                         }
                     }
                 }
