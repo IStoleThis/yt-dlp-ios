@@ -1,0 +1,155 @@
+"""SpotDL-style Spotify metadata -> YouTube audio match -> yt-dlp download.
+
+Spotify supplies track metadata only. This module searches public audio results,
+scores candidates against the selected Spotify track, then downloads the chosen
+audio stream through the app's embedded yt-dlp runtime.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import traceback
+from typing import Any
+
+from yt_dlp import YoutubeDL
+
+_FORBIDDEN = (
+    "live", "remix", "remaster", "slowed", "reverb", "instrumental",
+    "karaoke", "cover", "8d audio", "bass boosted",
+)
+
+
+def _normalise(value: str) -> str:
+    value = value.casefold()
+    value = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return " ".join(value.split())
+
+
+def _score(track: dict[str, Any], result: dict[str, Any]) -> float:
+    wanted_title = _normalise(str(track.get("title", "")))
+    wanted_artists = [_normalise(a) for a in track.get("artists", [])]
+    candidate_title = _normalise(str(result.get("title") or ""))
+    candidate_artist = _normalise(
+        str(result.get("channel") or result.get("uploader") or "")
+    )
+    title_score = difflib.SequenceMatcher(None, wanted_title, candidate_title).ratio()
+    artist_score = max(
+        [difflib.SequenceMatcher(None, artist, candidate_artist).ratio()
+         for artist in wanted_artists] + [0.0]
+    )
+    # YouTube titles often contain "Artist - Title", so count artist text there too.
+    if any(artist and artist in candidate_title for artist in wanted_artists):
+        artist_score = max(artist_score, 0.9)
+
+    expected_duration = max(0, int(track.get("duration_seconds") or 0))
+    actual_duration = max(0, int(result.get("duration") or 0))
+    duration_score = 0.5
+    if expected_duration and actual_duration:
+        delta = abs(expected_duration - actual_duration)
+        duration_score = max(0.0, 1.0 - delta / max(30, expected_duration * 0.2))
+
+    score = title_score * 0.62 + artist_score * 0.28 + duration_score * 0.10
+    original_title = _normalise(str(track.get("title", "")))
+    for word in _FORBIDDEN:
+        if word in candidate_title and word not in original_title:
+            score -= 0.18
+    return max(0.0, min(1.0, score))
+
+
+def download_spotify_track(
+    track: dict[str, Any], output_dir: str, status_file: str
+) -> dict[str, Any]:
+    """Find the closest audio match and download the lowest available audio tier."""
+    os.makedirs(output_dir, exist_ok=True)
+
+    def write_status(message: str) -> None:
+        try:
+            with open(status_file, "w", encoding="utf-8") as stream:
+                json.dump({"status": message}, stream)
+        except OSError:
+            pass
+
+    title = str(track.get("title") or "").strip()
+    artists = [str(a).strip() for a in track.get("artists", []) if str(a).strip()]
+    if not title or not artists:
+        raise ValueError("The selected Spotify track is missing its title or artist.")
+
+    query = " ".join([title, *artists])
+    write_status("Searching YouTube for the closest audio match…")
+    search_options = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": True,
+        "noplaylist": True,
+    }
+    with YoutubeDL(search_options) as ydl:
+        search = ydl.extract_info("ytsearch10:" + query, download=False)
+
+    entries = [item for item in (search or {}).get("entries", []) if item]
+    if not entries:
+        raise LookupError("No audio-source matches were found for this track.")
+
+    ranked = sorted(
+        ((_score(track, item), item) for item in entries),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    best_score, best = ranked[0]
+    if best_score < 0.48 or not best.get("id"):
+        raise LookupError(
+            "No sufficiently close audio match was found. Try another search result or title."
+        )
+
+    source_url = "https://www.youtube.com/watch?v=" + str(best["id"])
+    safe_name = re.sub(r'[\\/:*?"<>|]+', "_", " - ".join([artists[0], title])).strip(" .")
+    output_template = os.path.join(output_dir, safe_name + ".%(ext)s")
+
+    def progress_hook(event: dict[str, Any]) -> None:
+        if event.get("status") == "downloading":
+            total = event.get("total_bytes") or event.get("total_bytes_estimate")
+            downloaded = event.get("downloaded_bytes") or 0
+            if total:
+                percent = min(100, int(downloaded * 100 / total))
+                write_status("Downloading audio… " + str(percent) + "%")
+            else:
+                write_status("Downloading audio…")
+        elif event.get("status") == "finished":
+            write_status("Finalizing downloaded audio…")
+
+    write_status("Matched “" + str(best.get("title") or title) + "”. Downloading audio…")
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "format": "worstaudio/bestaudio",
+        "outtmpl": output_template,
+        "progress_hooks": [progress_hook],
+        "overwrites": False,
+        "continuedl": True,
+    }
+    with YoutubeDL(options) as ydl:
+        info = ydl.extract_info(source_url, download=True)
+
+    filepath = None
+    if info:
+        filepath = info.get("filepath")
+        if not filepath and info.get("requested_downloads"):
+            filepath = info["requested_downloads"][0].get("filepath")
+        if not filepath:
+            filepath = ydl.prepare_filename(info)
+
+    if not filepath or not os.path.isfile(filepath) or os.path.getsize(filepath) <= 0:
+        raise RuntimeError("yt-dlp finished without producing a usable audio file.")
+
+    write_status("Download complete.")
+    return {
+        "path": filepath,
+        "matched_title": str(best.get("title") or ""),
+        "matched_artist": str(best.get("channel") or best.get("uploader") or ""),
+        "match_score": round(best_score, 3),
+        "format": str(info.get("ext") or os.path.splitext(filepath)[1].lstrip(".")),
+    }
