@@ -72,6 +72,10 @@ struct SpotifySearchView: View {
                 .foregroundStyle(service.isConnected ? .green : .secondary)
             Spacer()
             if service.isConnected {
+                Button("Reconnect") {
+                    service.connect(clientID: clientID)
+                }
+                .font(.caption.weight(.semibold))
                 Button {
                     Task { await service.loadLibrary(clientID: clientID) }
                 } label: {
