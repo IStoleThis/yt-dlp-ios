@@ -28,6 +28,69 @@ struct SpotifyTrack: Decodable, Identifiable {
 private struct SpotifyTokenResponse: Decodable {
     let access_token: String
     let expires_in: Int
+    let refresh_token: String?
+}
+
+private struct SpotifySavedSession: Codable {
+    let refreshToken: String
+}
+
+private enum SpotifySessionStore {
+    private static let service = "com.istolethis.ytdlpios.spotify.session"
+    private static let account = "refresh-token"
+
+    static func load() throws -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data,
+              let saved = try? JSONDecoder().decode(SpotifySavedSession.self, from: data) else {
+            throw SpotifyCatalogService.SpotifyError.sessionStorageFailed
+        }
+        return saved.refreshToken
+    }
+
+    static func save(refreshToken: String) throws {
+        let data = try JSONEncoder().encode(SpotifySavedSession(refreshToken: refreshToken))
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let values: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            let add = query.merging(values) { _, new in new }
+            let addStatus = SecItemAdd(add as CFDictionary, nil)
+            guard addStatus == errSecSuccess else {
+                throw SpotifyCatalogService.SpotifyError.sessionStorageFailed
+            }
+        } else if status != errSecSuccess {
+            throw SpotifyCatalogService.SpotifyError.sessionStorageFailed
+        }
+    }
+
+    static func delete() throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw SpotifyCatalogService.SpotifyError.sessionStorageFailed
+        }
+    }
 }
 
 private struct SpotifySearchResponse: Decodable {
@@ -46,6 +109,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
     private let redirectURI = "ytdlpios://spotify-callback"
     private var accessToken: String?
     private var tokenExpiry = Date.distantPast
+    private var refreshToken: String?
     private var authenticationSession: ASWebAuthenticationSession?
     private var expectedState: String?
     private var codeVerifier: String?
@@ -157,6 +221,10 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             let token = try JSONDecoder().decode(SpotifyTokenResponse.self, from: data)
             accessToken = token.access_token
             tokenExpiry = Date().addingTimeInterval(TimeInterval(max(60, token.expires_in - 60)))
+            if let newRefreshToken = token.refresh_token {
+                try SpotifySessionStore.save(refreshToken: newRefreshToken)
+                refreshToken = newRefreshToken
+            }
             isConnected = true
             errorMessage = nil
             codeVerifier = nil
@@ -166,22 +234,65 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         }
     }
 
-    func searchTracks(_ rawQuery: String) async {
+    /// Restores the previous Spotify session after app relaunch using the refresh token
+    /// stored in the device-only Keychain.
+    func restoreSession(clientID: String) async {
+        guard refreshToken == nil else { return }
+        do {
+            guard let saved = try SpotifySessionStore.load() else { return }
+            refreshToken = saved
+            try await refreshAccessToken(clientID: clientID)
+            isConnected = true
+            errorMessage = nil
+        } catch {
+            accessToken = nil
+            refreshToken = nil
+            isConnected = false
+            errorMessage = "Your saved Spotify session could not be restored. Please connect again."
+        }
+    }
+
+    private func refreshAccessToken(clientID: String) async throws {
+        guard let refreshToken else { throw SpotifyError.sessionExpired }
+        var request = URLRequest(url: URL(string: "https://accounts.spotify.com/api/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "grant_type", value: "refresh_token"),
+            URLQueryItem(name: "refresh_token", value: refreshToken)
+        ]
+        request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw SpotifyError.sessionExpired
+        }
+        let token = try JSONDecoder().decode(SpotifyTokenResponse.self, from: data)
+        accessToken = token.access_token
+        tokenExpiry = Date().addingTimeInterval(TimeInterval(max(60, token.expires_in - 60)))
+        if let rotatedToken = token.refresh_token {
+            try SpotifySessionStore.save(refreshToken: rotatedToken)
+            refreshToken = rotatedToken
+        }
+    }
+
+    func searchTracks(_ rawQuery: String, clientID: String) async {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else {
             tracks = []
-            return
-        }
-        guard let token = accessToken, tokenExpiry > Date() else {
-            isConnected = false
-            tracks = []
-            errorMessage = "Connect Spotify to search its music catalog."
             return
         }
 
         isSearching = true
         defer { isSearching = false }
         do {
+            if accessToken == nil || tokenExpiry <= Date() {
+                try await refreshAccessToken(clientID: clientID)
+                isConnected = true
+            }
+            guard let token = accessToken else { throw SpotifyError.sessionExpired }
+
             var components = URLComponents(string: "https://api.spotify.com/v1/search")!
             components.queryItems = [
                 URLQueryItem(name: "q", value: query),
@@ -190,23 +301,38 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
                 URLQueryItem(name: "limit", value: "8")
             ]
             var request = URLRequest(url: components.url!)
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw SpotifyError.searchFailed }
-            guard http.statusCode != 401 else {
-                accessToken = nil
-                isConnected = false
-                throw SpotifyError.sessionExpired
+            request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+            var (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode == 401 {
+                try await refreshAccessToken(clientID: clientID)
+                guard let renewedToken = accessToken else { throw SpotifyError.sessionExpired }
+                request.setValue("Bearer \\(renewedToken)", forHTTPHeaderField: "Authorization")
+                (data, response) = try await URLSession.shared.data(for: request)
             }
-            guard (200...299).contains(http.statusCode) else { throw SpotifyError.searchFailed }
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw SpotifyError.searchFailed
+            }
             tracks = try JSONDecoder().decode(SpotifySearchResponse.self, from: data).tracks.items
             errorMessage = nil
         } catch SpotifyError.sessionExpired {
+            accessToken = nil
+            isConnected = false
+            tracks = []
             errorMessage = "Spotify sign-in expired. Connect again to continue."
         } catch {
             tracks = []
             errorMessage = "Spotify search failed. Please try again."
         }
+    }
+
+    func disconnect() {
+        accessToken = nil
+        refreshToken = nil
+        tokenExpiry = .distantPast
+        tracks = []
+        isConnected = false
+        do { try SpotifySessionStore.delete() }
+        catch { errorMessage = "Unable to remove the saved Spotify session from Keychain." }
     }
 
     private static func randomBytes(count: Int) throws -> Data {
@@ -229,5 +355,6 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         case tokenExchangeFailed
         case searchFailed
         case sessionExpired
+        case sessionStorageFailed
     }
 }
