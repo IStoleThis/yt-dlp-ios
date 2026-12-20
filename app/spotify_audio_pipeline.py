@@ -147,7 +147,7 @@ def download_spotify_track(
             write_status("Finalizing downloaded audio…")
 
     write_status("Matched “" + str(best.get("title") or title) + "”. Downloading audio…")
-    options = {
+    base_options = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
@@ -157,8 +157,42 @@ def download_spotify_track(
         "overwrites": False,
         "continuedl": True,
     }
-    with YoutubeDL(options) as ydl:
-        info = ydl.extract_info(source_url, download=True)
+
+    # A 403 can be caused by a YouTube player client returning stream URLs
+    # that the media CDN will not serve. Retry once using yt-dlp's maintained
+    # default client set while explicitly excluding the known problematic
+    # ios_downgraded client. Do not disable TLS checks or weaken certificate
+    # validation to work around a media authorization response.
+    download_error = None
+    info = None
+    ydl = None
+    attempts = [
+        ("default player clients", {}),
+        (
+            "alternate YouTube player clients",
+            {"extractor_args": {"youtube": {"player_client": ["default", "-ios_downgraded"]}}},
+        ),
+    ]
+    for attempt_index, (label, extra_options) in enumerate(attempts):
+        write_status(
+            "Downloading audio…" if attempt_index == 0
+            else "YouTube refused the first stream (403). Retrying with alternate player clients…"
+        )
+        try:
+            attempt_options = {**base_options, **extra_options}
+            with YoutubeDL(attempt_options) as attempt_ydl:
+                info = attempt_ydl.extract_info(source_url, download=True)
+                ydl = attempt_ydl
+            download_error = None
+            break
+        except Exception as exc:
+            download_error = exc
+            if "403" not in str(exc) or attempt_index == len(attempts) - 1:
+                raise
+            write_status("Retrying YouTube media request with a different player client…")
+
+    if download_error is not None:
+        raise download_error
 
     filepath = None
     if info:
