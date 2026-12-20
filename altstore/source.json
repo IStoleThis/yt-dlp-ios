@@ -18,6 +18,16 @@
       "versions": [
         {
           "version": "0.2.0",
+          "buildVersion": "78",
+          "date": "2026-12-20T01:43:07Z",
+          "localizedDescription": "Automated release build. See the GitHub release notes for details.",
+          "downloadURL": "https://github.com/IStoleThis/yt-dlp-ios/releases/download/build-78/yt-dlp-ios-unsigned.ipa",
+          "size": 23336902,
+          "sha256": "9aa66a78721bde7b6f0b7d95fcf71dff784ca9e89dfc0439630d97c042643cd4",
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.2.0",
           "buildVersion": "76",
           "date": "2026-12-20T01:34:21Z",
           "localizedDescription": "Automated release build. See the GitHub release notes for details.",
@@ -204,16 +214,6 @@
           "downloadURL": "https://github.com/IStoleThis/yt-dlp-ios/releases/download/build-13/yt-dlp-ios-unsigned.ipa",
           "size": 54157,
           "sha256": "3278ba7848a9639ec6a539c075a7fbdbd08a77fa28c2a50cf47f0670672ad847",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "0.2.0",
-          "buildVersion": "12",
-          "date": "2026-12-15T22:39:08Z",
-          "localizedDescription": "Automated release build. See the GitHub release notes for details.",
-          "downloadURL": "https://github.com/IStoleThis/yt-dlp-ios/releases/download/build-12/yt-dlp-ios-unsigned.ipa",
-          "size": 54157,
-          "sha256": "a339323632c5188eb1349dea8f0f74ea32b7d4041590206ab23729afd441bcff",
           "minOSVersion": "17.0"
         }
       ],
