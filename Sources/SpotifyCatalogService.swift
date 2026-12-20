@@ -98,12 +98,37 @@ private struct SpotifySearchResponse: Decodable {
     let tracks: Tracks
 }
 
+struct SpotifyPlaylist: Decodable, Identifiable {
+    struct Image: Decodable { let url: URL }
+    let id: String
+    let name: String
+    let images: [Image]?
+    let tracks: TrackSummary?
+    let external_urls: [String: URL]?
+
+    struct TrackSummary: Decodable { let total: Int }
+    var artworkURL: URL? { images?.first?.url }
+    var spotifyURL: URL? { external_urls?["spotify"] }
+}
+
+private struct SpotifySavedTracksResponse: Decodable {
+    struct Item: Decodable { let track: SpotifyTrack }
+    let items: [Item]
+}
+
+private struct SpotifyPlaylistsResponse: Decodable {
+    let items: [SpotifyPlaylist]
+}
+
 @MainActor
 final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     @Published private(set) var isConnected = false
     @Published private(set) var isConnecting = false
     @Published private(set) var isSearching = false
     @Published private(set) var tracks: [SpotifyTrack] = []
+    @Published private(set) var savedTracks: [SpotifyTrack] = []
+    @Published private(set) var playlists: [SpotifyPlaylist] = []
+    @Published private(set) var isLoadingLibrary = false
     @Published var errorMessage: String?
 
     private let redirectURI = "ytdlpios://spotify-callback"
@@ -142,7 +167,8 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
                 URLQueryItem(name: "redirect_uri", value: redirectURI),
                 URLQueryItem(name: "code_challenge_method", value: "S256"),
                 URLQueryItem(name: "code_challenge", value: challenge),
-                URLQueryItem(name: "state", value: state)
+                URLQueryItem(name: "state", value: state),
+                URLQueryItem(name: "scope", value: "user-library-read playlist-read-private playlist-read-collaborative")
             ]
             guard let url = components.url else { throw SpotifyError.invalidAuthorizationURL }
 
@@ -228,6 +254,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             isConnected = true
             errorMessage = nil
             codeVerifier = nil
+            Task { await self.loadLibrary(clientID: clientID) }
             expectedState = nil
         } catch {
             errorMessage = "Spotify could not complete sign-in. Check the Client ID and redirect URI."
@@ -244,6 +271,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             try await refreshAccessToken(clientID: clientID)
             isConnected = true
             errorMessage = nil
+            await loadLibrary(clientID: clientID)
         } catch {
             accessToken = nil
             refreshToken = nil
@@ -275,6 +303,50 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
             try SpotifySessionStore.save(refreshToken: rotatedToken)
             self.refreshToken = rotatedToken
         }
+    }
+
+    func loadLibrary(clientID: String) async {
+        guard isConnected || refreshToken != nil else { return }
+        isLoadingLibrary = true
+        defer { isLoadingLibrary = false }
+        do {
+            if accessToken == nil || tokenExpiry <= Date() {
+                try await refreshAccessToken(clientID: clientID)
+                isConnected = true
+            }
+            guard let token = accessToken else { throw SpotifyError.sessionExpired }
+
+            async let savedData = fetchSpotifyData(
+                path: "/me/tracks?limit=50&market=US",
+                token: token
+            )
+            async let playlistData = fetchSpotifyData(
+                path: "/me/playlists?limit=50",
+                token: token
+            )
+            let (tracksData, playlistsData) = try await (savedData, playlistData)
+            savedTracks = try JSONDecoder().decode(SpotifySavedTracksResponse.self, from: tracksData)
+                .items.map(\.track)
+            playlists = try JSONDecoder().decode(SpotifyPlaylistsResponse.self, from: playlistsData).items
+            errorMessage = nil
+        } catch {
+            errorMessage = "Couldn't load your Spotify Library. Reconnect Spotify to grant Library access."
+        }
+    }
+
+    private func fetchSpotifyData(path: String, token: String) async throws -> Data {
+        guard let url = URL(string: "https://api.spotify.com/v1" + path) else {
+            throw SpotifyError.searchFailed
+        }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SpotifyError.searchFailed }
+        if http.statusCode == 401 {
+            throw SpotifyError.sessionExpired
+        }
+        guard (200...299).contains(http.statusCode) else { throw SpotifyError.searchFailed }
+        return data
     }
 
     func searchTracks(_ rawQuery: String, clientID: String) async {
@@ -330,6 +402,8 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
         refreshToken = nil
         tokenExpiry = .distantPast
         tracks = []
+        savedTracks = []
+        playlists = []
         isConnected = false
         do { try SpotifySessionStore.delete() }
         catch { errorMessage = "Unable to remove the saved Spotify session from Keychain." }
