@@ -24,15 +24,8 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     header
-                    intro
                     spotifySearchCard
-                    urlCard
-                    inspectionCard
                     downloadsLibrary
-                    formatCard
-                    engineNotice
-                    pythonRuntimeCard
-                    footer
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 18)
@@ -116,10 +109,10 @@ struct ContentView: View {
                     .frame(width: 42, height: 42)
                     .background(Color.green, in: RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Search Spotify")
+                    Text("Spotify Library")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
-                    Text("Find songs by title and artist")
+                    Text("Browse saved songs and playlists")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.58))
                 }
