@@ -43,6 +43,8 @@ def _candidate_title(raw_title: str, artists: list[str]) -> str:
         artist_name = _normalise(artist)
         if artist_name and normalised.startswith(artist_name + " "):
             normalised = normalised[len(artist_name):].strip()
+        if artist_name and normalised.endswith(" " + artist_name):
+            normalised = normalised[:-len(artist_name)].strip()
     return normalised
 
 
