@@ -87,5 +87,115 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let version = String(cString: Py_GetVersion())
         isReady = true
         statusMessage = "Python ready: \(version). yt-dlp 2026.12.12, EJS 0.9.0, and Apple WebKit provider 0.1.1 imported."
+        // Release the initialization thread's GIL so download work can run off the UI thread.
+        _ = PyEval_SaveThread()
     }
+
+    func downloadSpotifyTrack(
+        _ track: SpotifyTrack,
+        outputDirectory: URL,
+        progress: @escaping @MainActor (String) -> Void
+    ) async throws -> URL {
+        guard isReady else { throw PythonDownloadError.runtimeNotReady }
+
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let operationID = UUID().uuidString
+        let resultURL = fileManager.temporaryDirectory.appendingPathComponent("spotify-\(operationID)-result.json")
+        let statusURL = fileManager.temporaryDirectory.appendingPathComponent("spotify-\(operationID)-status.json")
+
+        let payload: [String: Any] = [
+            "title": track.name,
+            "artists": track.artists.map(\.name),
+            "duration_seconds": track.duration_ms / 1000
+        ]
+        let payloadData = try JSONSerialization.data(withJSONObject: payload)
+        let payloadBase64 = payloadData.base64EncodedString()
+        let outputPath = outputDirectory.path
+        let resultPath = resultURL.path
+        let statusPath = statusURL.path
+
+        let worker = Task.detached(priority: .userInitiated) {
+            let script = """
+            import base64, json, pathlib, traceback
+            from app.spotify_audio_pipeline import download_spotify_track
+            payload = json.loads(base64.b64decode("\(payloadBase64)").decode("utf-8"))
+            try:
+                result = download_spotify_track(payload, "\(outputPath)", "\(statusPath)")
+                pathlib.Path("\(resultPath)").write_text(json.dumps(result), encoding="utf-8")
+            except Exception as exc:
+                pathlib.Path("\(resultPath)").write_text(
+                    json.dumps({"error": str(exc), "traceback": traceback.format_exc()}),
+                    encoding="utf-8"
+                )
+            """
+
+            let gil = PyGILState_Ensure()
+            defer { PyGILState_Release(gil) }
+            let code = script.withCString { PyRun_SimpleString($0) }
+            guard code == 0 else {
+                PyErr_Print()
+                throw PythonDownloadError.pythonExecutionFailed
+            }
+
+            let data = try Data(contentsOf: resultURL)
+            let result = try JSONDecoder().decode(PythonDownloadResult.self, from: data)
+            if let error = result.error {
+                throw PythonDownloadError.downloadFailed(error)
+            }
+            guard let path = result.path, fileManager.fileExists(atPath: path) else {
+                throw PythonDownloadError.missingOutput
+            }
+            return URL(fileURLWithPath: path)
+        }
+
+        defer {
+            try? fileManager.removeItem(at: resultURL)
+            try? fileManager.removeItem(at: statusURL)
+        }
+
+        while !worker.isCancelled {
+            if let data = try? Data(contentsOf: statusURL),
+               let status = try? JSONDecoder().decode(PythonDownloadStatus.self, from: data),
+               let message = status.status {
+                await progress(message)
+            }
+            if worker.isCancelled { break }
+            try? await Task.sleep(for: .milliseconds(450))
+            if worker.isCancelled { break }
+            if worker.isCompleted { break }
+        }
+
+        return try await worker.value
+    }
+
+    private struct PythonDownloadResult: Decodable {
+        let path: String?
+        let error: String?
+    }
+
+    private struct PythonDownloadStatus: Decodable {
+        let status: String?
+    }
+
+    private enum PythonDownloadError: LocalizedError {
+        case runtimeNotReady
+        case pythonExecutionFailed
+        case downloadFailed(String)
+        case missingOutput
+
+        var errorDescription: String? {
+            switch self {
+            case .runtimeNotReady:
+                return "The embedded yt-dlp runtime is not ready yet."
+            case .pythonExecutionFailed:
+                return "The embedded audio downloader could not start."
+            case .downloadFailed(let message):
+                return message
+            case .missingOutput:
+                return "The audio download did not produce a file."
+            }
+        }
+    }
+
 }
