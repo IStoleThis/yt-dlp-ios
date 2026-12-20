@@ -81,7 +81,12 @@ jobs:
           test -f "$SOURCE_DIR/yt_dlp/__init__.py"
           cp -R "$SOURCE_DIR/yt_dlp" "$GITHUB_WORKSPACE/app/site-packages/yt_dlp"
           test -f "$GITHUB_WORKSPACE/app/site-packages/yt_dlp/version.py"
-          echo "Packaged upstream yt-dlp $YTDLP_VERSION"
+          # Ship a current Mozilla CA bundle: embedded iOS OpenSSL builds do not
+          # reliably discover the host system trust store on their own.
+          python3 -m pip install --disable-pip-version-check --no-deps \
+            --target "$GITHUB_WORKSPACE/app/site-packages" "certifi==2025.11.12"
+          test -f "$GITHUB_WORKSPACE/app/site-packages/certifi/cacert.pem"
+          echo "Packaged upstream yt-dlp $YTDLP_VERSION and certifi 2025.11.12"
 
       - name: Generate Xcode project
         run: xcodegen generate
