@@ -86,6 +86,8 @@ struct SpotifySearchView: View {
                             Text(message)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(message.hasPrefix("Saved") ? .green : .orange)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
                             if message.hasPrefix("Spotify audio download failed:") {
                                 Button("Retry audio download") {
                                     Task { await mediaManager.downloadSpotifyTrack(selectedTrack, runtime: pythonRuntime) }
