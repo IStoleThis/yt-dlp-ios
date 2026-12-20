@@ -98,7 +98,7 @@ private struct SpotifySearchResponse: Decodable {
     let tracks: Tracks
 }
 
-struct SpotifyPlaylist: Decodable, Identifiable {
+struct SpotifyPlaylist: Decodable, Identifiable, Hashable {
     struct Image: Decodable { let url: URL }
     let id: String
     let name: String
@@ -109,6 +109,14 @@ struct SpotifyPlaylist: Decodable, Identifiable {
     struct TrackSummary: Decodable { let total: Int }
     var artworkURL: URL? { images?.first?.url }
     var spotifyURL: URL? { external_urls?["spotify"] }
+
+    static func == (lhs: SpotifyPlaylist, rhs: SpotifyPlaylist) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 
 private struct SpotifySavedTracksResponse: Decodable {
