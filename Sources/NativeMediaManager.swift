@@ -195,6 +195,35 @@ final class NativeMediaManager: ObservableObject {
         }
     }
 
+
+    func downloadSpotifyTrack(_ track: SpotifyTrack, runtime: EmbeddedPythonRuntime) async {
+        guard !isDownloading else { return }
+        guard runtime.isReady else {
+            statusMessage = "The embedded yt-dlp engine is still starting. Try again in a moment."
+            return
+        }
+
+        isDownloading = true
+        lastSavedURL = nil
+        statusMessage = "Preparing Spotify track for audio-source matching…"
+        defer { isDownloading = false }
+
+        do {
+            let savedURL = try await runtime.downloadSpotifyTrack(
+                track,
+                outputDirectory: downloadsDirectory
+            ) { [weak self] message in
+                self?.statusMessage = message
+            }
+            lastSavedURL = savedURL
+            refreshDownloads()
+            let size = (try? savedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            statusMessage = "Saved to Library (\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)))."
+        } catch {
+            statusMessage = "Spotify audio download failed: \(error.localizedDescription)"
+        }
+    }
+
     func downloadSelectedFormat() async {
         guard let format = selectedFormat else { return }
         let title = videoInfo?.title ?? "youtube-video"
