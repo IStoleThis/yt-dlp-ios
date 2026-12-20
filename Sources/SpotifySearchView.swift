@@ -140,6 +140,7 @@ struct SpotifySearchView: View {
             .task {
                 do {
                     clientID = try SpotifyCredentialStore.load()?.clientID ?? ""
+                    await service.restoreSession(clientID: clientID)
                 } catch {
                     service.errorMessage = "Unable to read Spotify settings from Keychain."
                 }
@@ -148,7 +149,7 @@ struct SpotifySearchView: View {
                 guard service.isConnected else { return }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
-                await service.searchTracks(query)
+                await service.searchTracks(query, clientID: clientID)
             }
         }
         .preferredColorScheme(.dark)
