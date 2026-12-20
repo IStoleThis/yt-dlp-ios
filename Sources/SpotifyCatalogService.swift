@@ -394,7 +394,7 @@ final class SpotifyCatalogService: NSObject, ObservableObject, ASWebAuthenticati
                 domain: "Spotify Library API",
                 code: http.statusCode,
                 userInfo: [NSLocalizedDescriptionKey:
-                    "\(path) returned HTTP \(http.statusCode): \(detail)"]
+                    "\(url.path) returned HTTP \(http.statusCode): \(detail)"]
             )
         }
         return data
