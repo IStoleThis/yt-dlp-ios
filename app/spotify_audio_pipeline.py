@@ -12,6 +12,7 @@ import os
 import re
 import traceback
 from typing import Any
+from urllib.parse import quote_plus
 
 from yt_dlp import YoutubeDL
 
@@ -80,7 +81,6 @@ def download_spotify_track(
         raise ValueError("The selected Spotify track is missing its title or artist.")
 
     query = " ".join([title, *artists])
-    write_status("Searching YouTube for the closest audio match…")
     search_options = {
         "quiet": True,
         "no_warnings": True,
@@ -88,12 +88,36 @@ def download_spotify_track(
         "extract_flat": True,
         "noplaylist": True,
     }
-    with YoutubeDL(search_options) as ydl:
-        search = ydl.extract_info("ytsearch10:" + query, download=False)
 
-    entries = [item for item in (search or {}).get("entries", []) if item]
+    # Try the music-specific Songs results first. This uses yt-dlp's supported
+    # YouTube Music search URL extractor rather than relying on one legacy
+    # ytsearch route. Fall back to regular YouTube search if Music is blocked.
+    search_attempts = [
+        (
+            "YouTube Music",
+            "https://music.youtube.com/search?q=" + quote_plus(query) + "#songs",
+        ),
+        ("YouTube", "ytsearch10:" + query),
+    ]
+    entries = []
+    search_errors = []
+    for provider_name, search_target in search_attempts:
+        write_status("Searching " + provider_name + " for the closest audio match…")
+        try:
+            with YoutubeDL(search_options) as ydl:
+                search = ydl.extract_info(search_target, download=False)
+            entries = [item for item in (search or {}).get("entries", []) if item]
+            if entries:
+                break
+            search_errors.append(provider_name + ": no results returned")
+        except Exception as exc:
+            search_errors.append(provider_name + ": " + str(exc))
+
     if not entries:
-        raise LookupError("No audio-source matches were found for this track.")
+        details = " | ".join(search_errors)
+        raise LookupError(
+            "Could not search YouTube Music or YouTube for this track. " + details
+        )
 
     ranked = sorted(
         ((_score(track, item), item) for item in entries),
