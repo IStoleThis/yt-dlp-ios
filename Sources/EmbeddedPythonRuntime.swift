@@ -78,8 +78,21 @@ final class EmbeddedPythonRuntime: ObservableObject {
         let smokeTest = """
         import sys
         import ctypes
+        import os
+        import certifi
+        import ssl
         assert sys.version_info[:2] == (3, 13), sys.version
         assert sys.platform == "ios", sys.platform
+
+        # Point OpenSSL/urllib at the CA bundle shipped in this app. iOS does
+        # not expose the same filesystem trust-store layout as desktop Python.
+        ca_bundle = certifi.where()
+        assert os.path.isfile(ca_bundle), ca_bundle
+        os.environ["SSL_CERT_FILE"] = ca_bundle
+        os.environ["SSL_CERT_DIR"] = os.path.dirname(ca_bundle)
+        os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
+        os.environ["CURL_CA_BUNDLE"] = ca_bundle
+        ssl.create_default_context()
 
         import yt_dlp
         import yt_dlp.extractor
